@@ -285,7 +285,10 @@
     if (docurl.startsWith("http://")) docurl = "https://" + docurl.slice(7);
     if (!docurl) docurl = "https://finance.sina.com.cn/7x24/";
 
-    const isFocus = it.is_focus === 1 || it.is_focus === "1" || it.is_focus === true || it.top_value === 1 || it.top_value === "1";
+    const FOCUS_REGEX = /重磅|突发|央行|美联储|降息|加息|降准|证监会|国务院|财政部|国家发改委|非农|CPI|PPI|GDP|英伟达|苹果|微软|特斯拉|标普|纳斯达克|沪深300|上证指数|创历史新高|暴涨|暴跌|涨停|跌停|关税|黄金|国债|长江电力|A股|港股|分红|回购/;
+    const isOfficialFocus = it.is_focus === 1 || it.is_focus === "1" || it.is_focus === true || it.top_value === 1 || it.top_value === "1";
+    const focusHay = `${tags.join(" ")} ${stocks.join(" ")} ${txt}`;
+    const isFocus = isOfficialFocus || FOCUS_REGEX.test(focusHay);
     return {
       id: String(it.id || fallbackIdx + 1),
       time: ctime.length >= 16 ? ctime.slice(11, 16) : ctime,
@@ -297,6 +300,7 @@
       category: _classifyNewsCategory(txt, tags.join(" ")),
       tags,
       is_focus: isFocus,
+      is_official_focus: isOfficialFocus,
       images: images.slice(0, 4),
       stocks: stocks.slice(0, 6),
     };
@@ -335,7 +339,8 @@
         docurl: `https://finance.eastmoney.com/a/${it.code || ""}.html`,
         category: _classifyNewsCategory(fullTxt, ""),
         tags: [],
-        is_focus: false,
+        is_focus: /重磅|突发|央行|美联储|降息|加息|降准|证监会|国务院|财政部|国家发改委|非农|CPI|PPI|GDP|英伟达|苹果|微软|特斯拉|标普|纳斯达克|沪深300|上证指数|创历史新高|暴涨|暴跌|涨停|跌停|关税|黄金|国债|长江电力|A股|港股|分红|回购/.test(fullTxt),
+        is_official_focus: false,
         images: [],
         stocks: [],
       });

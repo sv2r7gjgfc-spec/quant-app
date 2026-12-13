@@ -304,8 +304,10 @@
   });
 
   function renderNewsList() {
-    const baseList = newsExpanded && Array.isArray(allTodayNews) && allTodayNews.length ? allTodayNews : (lastPlan?.today_news || []);
     const q = newsSearchQuery.trim().toLowerCase();
+    const isFiltering = newsFilterCat !== "全部" || Boolean(q);
+    const useFullView = newsExpanded || isFiltering;
+    const baseList = Array.isArray(allTodayNews) && allTodayNews.length ? allTodayNews : (lastPlan?.today_news || []);
     const filtered = baseList.filter((n) => {
       if (newsFilterCat === "重点" && !n.is_focus) return false;
       if (newsFilterCat !== "全部" && newsFilterCat !== "重点" && n.category !== newsFilterCat) return false;
@@ -317,21 +319,21 @@
     });
     currentFilteredNews = filtered;
 
-    const limit = newsExpanded ? newsVisibleLimit : 5;
+    const limit = useFullView ? newsVisibleLimit : 5;
     const visible = filtered.slice(0, limit);
     const container = document.getElementById("today-news-strip");
-    const searchRow = document.getElementById("news-search-row");
     const moreRow = document.getElementById("news-load-more-row");
     const countBadge = document.getElementById("news-count-badge");
 
-    container.classList.toggle("expanded", newsExpanded);
-    searchRow.style.display = newsExpanded ? "flex" : "none";
+    container.classList.toggle("expanded", useFullView);
     document.getElementById("btn-clear-news-search").style.display = q ? "inline-flex" : "none";
 
     if (newsLoadingAll) {
       countBadge.textContent = `正在加载今日全部 (${allTodayNews ? allTodayNews.length : 0}条)...`;
-    } else if (newsExpanded && Array.isArray(allTodayNews)) {
+    } else if (Array.isArray(allTodayNews)) {
       countBadge.textContent = `今日全量 ${allTodayNews.length} 条｜匹配 ${filtered.length} 条`;
+    } else if (isFiltering) {
+      countBadge.textContent = `已抓 ${baseList.length} 条｜匹配 ${filtered.length} 条`;
     } else {
       countBadge.textContent = `已抓最新 ${baseList.length} 条`;
     }
@@ -363,7 +365,7 @@
       });
 
       const rem = filtered.length - visible.length;
-      if (newsExpanded && rem > 0) {
+      if (useFullView && rem > 0) {
         moreRow.style.display = "flex";
         moreRow.innerHTML = `
           <button id="btn-news-more-80" class="btn-link">继续加载 +80 条（剩余 ${rem} 条）</button>
@@ -390,6 +392,31 @@
     }
   }
 
+  let allNewsPromise = null;
+  async function ensureAllTodayNewsLoaded() {
+    if (Array.isArray(allTodayNews)) return;
+    if (allNewsPromise) return allNewsPromise;
+    newsLoadingAll = true;
+    allTodayNews = [...(lastPlan?.today_news || [])];
+    renderNewsList();
+    allNewsPromise = (async () => {
+      try {
+        const full = await QuantEngine.fetchAllTodayNews((cnt) => {
+          document.getElementById("news-count-badge").textContent = `正在拉取今日全部 (${cnt}条)...`;
+        });
+        if (full && full.length) allTodayNews = full;
+      } catch (e) {
+        allTodayNews = null;
+        showToast("拉取全量快讯遇网络波动：" + e.message);
+      } finally {
+        newsLoadingAll = false;
+        allNewsPromise = null;
+        renderNewsList();
+      }
+    })();
+    return allNewsPromise;
+  }
+
   document.querySelectorAll("#news-filter-pills .pill-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       newsFilterCat = btn.dataset.cat;
@@ -397,39 +424,45 @@
       document.querySelectorAll("#news-filter-pills .pill-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       renderNewsList();
+      if (newsFilterCat !== "全部") ensureAllTodayNewsLoaded();
     });
   });
 
-  document.getElementById("inp-news-search").addEventListener("input", (e) => {
-    newsSearchQuery = e.target.value || "";
+  let isComposingNews = false;
+  const newsSearchInp = document.getElementById("inp-news-search");
+  function applyNewsSearch(triggerFull) {
+    newsSearchQuery = newsSearchInp.value || "";
     newsVisibleLimit = 80;
+    if (newsSearchQuery.trim()) newsExpanded = true;
     renderNewsList();
+    if (triggerFull && newsSearchQuery.trim()) ensureAllTodayNewsLoaded();
+  }
+  newsSearchInp.addEventListener("compositionstart", () => { isComposingNews = true; });
+  newsSearchInp.addEventListener("compositionend", () => { isComposingNews = false; applyNewsSearch(true); });
+  newsSearchInp.addEventListener("input", () => { if (!isComposingNews) applyNewsSearch(true); });
+  newsSearchInp.addEventListener("search", () => applyNewsSearch(true));
+  newsSearchInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      newsSearchInp.blur();
+      applyNewsSearch(true);
+    }
+  });
+  document.getElementById("btn-do-news-search").addEventListener("click", () => {
+    newsSearchInp.blur();
+    applyNewsSearch(true);
   });
   document.getElementById("btn-clear-news-search").addEventListener("click", () => {
     newsSearchQuery = "";
-    document.getElementById("inp-news-search").value = "";
+    newsSearchInp.value = "";
     renderNewsList();
   });
 
   document.getElementById("btn-toggle-news").addEventListener("click", async () => {
     newsExpanded = !newsExpanded;
     newsVisibleLimit = 80;
-    if (newsExpanded && !allTodayNews && !newsLoadingAll) {
-      newsLoadingAll = true;
-      allTodayNews = [...(lastPlan?.today_news || [])];
-      renderNewsList();
-      try {
-        const full = await QuantEngine.fetchAllTodayNews((cnt) => {
-          document.getElementById("news-count-badge").textContent = `正在拉取今日全部 (${cnt}条)...`;
-        });
-        if (full && full.length) allTodayNews = full;
-      } catch (e) {
-        showToast("拉取全量快讯遇网络波动：" + e.message);
-      } finally {
-        newsLoadingAll = false;
-      }
-    }
     renderNewsList();
+    if (newsExpanded) await ensureAllTodayNewsLoaded();
   });
 
   function renderDashboard(plan) {

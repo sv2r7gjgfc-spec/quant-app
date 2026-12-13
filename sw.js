@@ -1,13 +1,13 @@
-// Stale-While-Revalidate 离线壳秒开 Service Worker（实时行情直连国内接口，绝不缓存）
-const CACHE_NAME = "quant-pwa-shell-v11";
+// Network-First(HTML) + Stale-While-Revalidate(静态图标/库) Service Worker（实时行情直连国内接口）
+const CACHE_NAME = "quant-pwa-shell-v12";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=11",
-  "./live_engine.js?v=11",
-  "./app.js?v=11",
+  "./styles.css?v=12",
+  "./live_engine.js?v=12",
+  "./app.js?v=12",
   "./manifest.webmanifest",
-  "./static/echarts.min.js?v=11",
+  "./static/echarts.min.js?v=12",
   "./static/icon-180.png",
   "./static/icon-192.png",
   "./static/icon-512.png",
@@ -35,20 +35,34 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // 跨域实时行情（腾讯、东方财富、新浪）一律直连网络
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  // 同源静态壳与模型数据：优先秒返本地缓存，同时后台静默拉最新覆盖
+  // 主页面导航采用 Network-First（3.5s 超时回退本地缓存），确保手机端立即获取最新 UI 与 JS
+  const isNav = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
+  if (isNav) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) => {
+        const timeoutP = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 3500));
+        return Promise.race([fetch(req), timeoutP])
+          .then((res) => {
+            if (res && res.status === 200) cache.put(req, res.clone());
+            return res;
+          })
+          .catch(() => cache.match(req).then((c) => c || cache.match("./index.html")));
+      })
+    );
+    return;
+  }
+
+  // 其余同源资源：优先秒返本地缓存并后台静默更新
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(req, { ignoreSearch: false }).then((cached) => {
         const netFetch = fetch(req)
           .then((res) => {
-            if (res && res.status === 200) {
-              cache.put(req, res.clone());
-            }
+            if (res && res.status === 200) cache.put(req, res.clone());
             return res;
           })
           .catch(() => cached);

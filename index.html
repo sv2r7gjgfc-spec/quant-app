@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" href="./static/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./static/icon-180.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
-  <script src="./static/echarts.min.js?v=11"></script>
+  <link rel="stylesheet" href="./styles.css?v=12" />
+  <script src="./static/echarts.min.js?v=12"></script>
 </head>
 <body>
   <header class="topbar">
@@ -107,8 +107,9 @@
               <button id="btn-toggle-news" class="btn-link">展开今日全部快讯</button>
             </div>
           </div>
-          <div id="news-search-row" class="news-search-row" style="display:none;">
-            <input type="text" id="inp-news-search" placeholder="🔍 搜索今日快讯关键词（如：英伟达、美联储、红利、央行、芯片...）" />
+          <div id="news-search-row" class="news-search-row">
+            <input type="search" id="inp-news-search" enterkeyhint="search" autocomplete="off" placeholder="🔍 搜索今日快讯（如：央行、英伟达、银行、红利...）" />
+            <button id="btn-do-news-search" class="btn-search-sm">🔍 搜索</button>
             <button id="btn-clear-news-search" class="btn-link" style="display:none;">清空</button>
           </div>
           <div id="today-news-strip" class="news-list-clickable"></div>
@@ -446,7 +447,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="./live_engine.js?v=11"></script>
-  <script src="./app.js?v=11"></script>
+  <script src="./live_engine.js?v=12"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>
