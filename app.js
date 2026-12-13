@@ -149,8 +149,14 @@
         QuantEngine.fetchEastmoneyMacro(),
         QuantEngine.fetchSinaNews(20),
       ]);
-      lastQuotes = quotes || {};
-      lastMacro = macro || {};
+      if (quotes && Object.keys(quotes).length) {
+        Object.assign(lastQuotes, quotes);
+      }
+      if (macro && Object.keys(macro).length) {
+        for (const [mk, mv] of Object.entries(macro)) {
+          if (mv && Number(mv.price || 0) > 0) lastMacro[mk] = mv;
+        }
+      }
       if (news && news.length) lastNews = news;
       renderAllFromCurrentState();
       if (showNotice) showToast("已直连拉取最新实时行情！");

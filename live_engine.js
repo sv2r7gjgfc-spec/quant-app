@@ -170,7 +170,7 @@
 
   function _jsonp(url, cbParamName, timeoutMs = 6000) {
     return new Promise((resolve) => {
-      const cbName = "__qpCb_" + Math.random().toString(36).slice(2, 10);
+      const cbName = "qpCb" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
       const sep = url.includes("?") ? "&" : "?";
       const fullUrl = `${url}${sep}${cbParamName}=${cbName}`;
       const s = document.createElement("script");
@@ -271,6 +271,30 @@
         tags,
       });
       if (newsList.length >= limit) break;
+    }
+    if (newsList.length) return newsList;
+
+    // 兜底备用：东方财富 7x24 财经快讯 JSONP
+    const emUrl = `https://np-listapi.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=${limit}&req_trace=1`;
+    const emData = await _jsonp(emUrl, "callback", 6000);
+    const emList = emData?.data?.fastNewsList || [];
+    for (const it of emList) {
+      const ctime = String(it.showTime || "");
+      const title = String(it.title || "").trim();
+      const summary = String(it.summary || "").trim();
+      const fullTxt = title && summary && !summary.startsWith(title) ? `${title}：${summary}` : (summary || title);
+      if (!fullTxt) continue;
+      newsList.push({
+        id: String(it.code || newsList.length + 1),
+        time: ctime.length >= 16 ? ctime.slice(11, 16) : ctime,
+        date: ctime.slice(0, 10),
+        datetime: ctime,
+        text: fullTxt.length > 85 ? fullTxt.slice(0, 85) + "..." : fullTxt,
+        full_text: fullTxt,
+        docurl: `https://finance.eastmoney.com/a/${it.code || ""}.html`,
+        category: _classifyNewsCategory(fullTxt, ""),
+        tags: [],
+      });
     }
     return newsList;
   }
