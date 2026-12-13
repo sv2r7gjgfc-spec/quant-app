@@ -1,0 +1,485 @@
+{
+  "version": "3.0.0-static",
+  "updated_at": "2026-12-13 18:14:05",
+  "history_end": "2026-12-11",
+  "strategy_profile": "纯6核四维低回撤长线方案（38%美股 / 30%A股红利 / 32%A股固收，72%A类底仓+28%C/B类波段）",
+  "asset_order": [
+    "a_jinxin",
+    "a_penghua",
+    "a_yifangda_bond",
+    "a_cjdl",
+    "us_sp500",
+    "us_ndx100"
+  ],
+  "target_weights": {
+    "a_jinxin": {
+      "total": 0.21,
+      "long": 0.16,
+      "short": 0.05
+    },
+    "a_penghua": {
+      "total": 0.15,
+      "long": 0.1,
+      "short": 0.05
+    },
+    "a_yifangda_bond": {
+      "total": 0.17,
+      "long": 0.11,
+      "short": 0.06
+    },
+    "a_cjdl": {
+      "total": 0.09,
+      "long": 0.09,
+      "short": 0.0
+    },
+    "us_sp500": {
+      "total": 0.2,
+      "long": 0.14,
+      "short": 0.06
+    },
+    "us_ndx100": {
+      "total": 0.18,
+      "long": 0.12,
+      "short": 0.06
+    }
+  },
+  "summary_buckets_pct": {
+    "us_equity": 38.0,
+    "a_equity": 30.0,
+    "a_fixed_income": 32.0
+  },
+  "funds_meta": {
+    "a_jinxin": {
+      "eq_ratio": 0.8373,
+      "bond_ratio": 0.0196,
+      "top10": [
+        {
+          "code": "601398",
+          "symbol": "sh601398",
+          "name": "工商银行",
+          "weight": 0.0595
+        },
+        {
+          "code": "601328",
+          "symbol": "sh601328",
+          "name": "交通银行",
+          "weight": 0.0588
+        },
+        {
+          "code": "601998",
+          "symbol": "sh601998",
+          "name": "中信银行",
+          "weight": 0.0584
+        },
+        {
+          "code": "601166",
+          "symbol": "sh601166",
+          "name": "兴业银行",
+          "weight": 0.0467
+        },
+        {
+          "code": "600941",
+          "symbol": "sh600941",
+          "name": "中国移动",
+          "weight": 0.0445
+        },
+        {
+          "code": "601939",
+          "symbol": "sh601939",
+          "name": "建设银行",
+          "weight": 0.0412
+        },
+        {
+          "code": "601988",
+          "symbol": "sh601988",
+          "name": "中国银行",
+          "weight": 0.0374
+        },
+        {
+          "code": "601229",
+          "symbol": "sh601229",
+          "name": "上海银行",
+          "weight": 0.0342
+        },
+        {
+          "code": "000001",
+          "symbol": "sz000001",
+          "name": "平安银行",
+          "weight": 0.034
+        },
+        {
+          "code": "600000",
+          "symbol": "sh600000",
+          "name": "浦发银行",
+          "weight": 0.0322
+        }
+      ]
+    },
+    "a_penghua": {
+      "eq_ratio": 0.1102,
+      "bond_ratio": 0.5877,
+      "top10": [
+        {
+          "code": "688213",
+          "symbol": "sh688213",
+          "name": "思特威",
+          "weight": 0.0206
+        },
+        {
+          "code": "600079",
+          "symbol": "sh600079",
+          "name": "ST人福",
+          "weight": 0.0088
+        },
+        {
+          "code": "688484",
+          "symbol": "sh688484",
+          "name": "南芯科技",
+          "weight": 0.0078
+        },
+        {
+          "code": "688150",
+          "symbol": "sh688150",
+          "name": "莱特光电",
+          "weight": 0.0051
+        },
+        {
+          "code": "000100",
+          "symbol": "sz000100",
+          "name": "TCL科技",
+          "weight": 0.005
+        },
+        {
+          "code": "002371",
+          "symbol": "sz002371",
+          "name": "北方华创",
+          "weight": 0.0047
+        },
+        {
+          "code": "300633",
+          "symbol": "sz300633",
+          "name": "开立医疗",
+          "weight": 0.004
+        },
+        {
+          "code": "002906",
+          "symbol": "sz002906",
+          "name": "华阳集团",
+          "weight": 0.004
+        },
+        {
+          "code": "688271",
+          "symbol": "sh688271",
+          "name": "联影医疗",
+          "weight": 0.004
+        },
+        {
+          "code": "600893",
+          "symbol": "sh600893",
+          "name": "航发动力",
+          "weight": 0.0038
+        }
+      ]
+    },
+    "a_yifangda_bond": {
+      "eq_ratio": 0.137,
+      "bond_ratio": 0.8168,
+      "top10": [
+        {
+          "code": "601088",
+          "symbol": "sh601088",
+          "name": "中国神华",
+          "weight": 0.0321
+        },
+        {
+          "code": "600900",
+          "symbol": "sh600900",
+          "name": "长江电力",
+          "weight": 0.02
+        },
+        {
+          "code": "601899",
+          "symbol": "sh601899",
+          "name": "紫金矿业",
+          "weight": 0.0107
+        },
+        {
+          "code": "600887",
+          "symbol": "sh600887",
+          "name": "伊利股份",
+          "weight": 0.0055
+        },
+        {
+          "code": "601998",
+          "symbol": "sh601998",
+          "name": "中信银行",
+          "weight": 0.0048
+        },
+        {
+          "code": "601006",
+          "symbol": "sh601006",
+          "name": "大秦铁路",
+          "weight": 0.0044
+        },
+        {
+          "code": "600690",
+          "symbol": "sh600690",
+          "name": "海尔智家",
+          "weight": 0.0033
+        },
+        {
+          "code": "603713",
+          "symbol": "sh603713",
+          "name": "密尔克卫",
+          "weight": 0.0028
+        },
+        {
+          "code": "603268",
+          "symbol": "sh603268",
+          "name": "松发股份",
+          "weight": 0.0026
+        },
+        {
+          "code": "600760",
+          "symbol": "sh600760",
+          "name": "中航沈飞",
+          "weight": 0.0022
+        }
+      ]
+    }
+  },
+  "assets_meta": {
+    "a_jinxin": {
+      "key": "a_jinxin",
+      "name": "金信智能中国2025混合",
+      "market": "A",
+      "category": "A股红利价值混合",
+      "output_mode": "exact_fund",
+      "long_code": "002849",
+      "long_name": "金信智能中国2025混合A",
+      "short_code": "020435",
+      "short_name": "金信智能中国2025混合C",
+      "fee_rules": {
+        "long_buy_fee": "0.15%（1折）",
+        "long_redeem_free_days": 730,
+        "long_redeem_note": "30-364天0.50%，365-729天0.25%，满730天免赎回费",
+        "short_service_fee": "0.60%/年",
+        "short_redeem_free_days": 30,
+        "short_redeem_note": "0申购费，满30天免赎回费"
+      },
+      "target_total": 0.21,
+      "target_long": 0.16,
+      "target_short": 0.05,
+      "last_price": 2.9656,
+      "ma10": 2.9708,
+      "ma20": 2.974,
+      "ma250": 2.7043,
+      "high20": 2.9858,
+      "high60": 2.9858,
+      "high250": 2.9858,
+      "val_pct": 70.1,
+      "val_pct_max15": 83.7,
+      "rsi14": 55.9,
+      "rsi_max15": 72.2,
+      "dd20": -0.68,
+      "dd60": -0.68,
+      "dd250": -0.68,
+      "vol14_pct": 0.17,
+      "below_ma20": true
+    },
+    "a_penghua": {
+      "key": "a_penghua",
+      "name": "鹏华弘利混合",
+      "market": "A",
+      "category": "A股固收+稳健底仓",
+      "output_mode": "exact_fund",
+      "long_code": "001122",
+      "long_name": "鹏华弘利混合A",
+      "short_code": "001123",
+      "short_name": "鹏华弘利混合C",
+      "fee_rules": {
+        "long_buy_fee": "0.15%（1折）",
+        "long_redeem_free_days": 180,
+        "long_redeem_note": "满180天（半年）免赎回费",
+        "short_service_fee": "0.30%/年",
+        "short_redeem_free_days": 30,
+        "short_redeem_note": "0申购费，满30天免赎回费"
+      },
+      "target_total": 0.15,
+      "target_long": 0.1,
+      "target_short": 0.05,
+      "last_price": 1.9569,
+      "ma10": 1.9555,
+      "ma20": 1.957,
+      "ma250": 1.9407,
+      "high20": 1.9644,
+      "high60": 1.9821,
+      "high250": 1.999,
+      "val_pct": 18.3,
+      "val_pct_max15": 23.2,
+      "rsi14": 46.6,
+      "rsi_max15": 46.7,
+      "dd20": -0.38,
+      "dd60": -1.27,
+      "dd250": -2.11,
+      "vol14_pct": 0.18,
+      "below_ma20": true
+    },
+    "a_yifangda_bond": {
+      "key": "a_yifangda_bond",
+      "name": "易方达增强回报债券",
+      "market": "A",
+      "category": "A股债券压舱石",
+      "output_mode": "exact_fund",
+      "long_code": "110017",
+      "long_name": "易方达增强回报债券A",
+      "short_code": "110018",
+      "short_name": "易方达增强回报债券B",
+      "fee_rules": {
+        "long_buy_fee": "0.08%（1折）",
+        "long_redeem_free_days": 730,
+        "long_redeem_note": "满730天免赎回费，30-364天0.10%",
+        "short_service_fee": "0.40%/年",
+        "short_redeem_free_days": 30,
+        "short_redeem_note": "0申购费，满30天免赎回费（适合做抄底现金弹药库）"
+      },
+      "target_total": 0.17,
+      "target_long": 0.11,
+      "target_short": 0.06,
+      "last_price": 2.6973,
+      "ma10": 2.6944,
+      "ma20": 2.6936,
+      "ma250": 2.68,
+      "high20": 2.6973,
+      "high60": 2.6995,
+      "high250": 2.6995,
+      "val_pct": 40.9,
+      "val_pct_max15": 40.9,
+      "rsi14": 58.8,
+      "rsi_max15": 58.8,
+      "dd20": 0.0,
+      "dd60": -0.08,
+      "dd250": -0.08,
+      "vol14_pct": 0.04,
+      "below_ma20": false
+    },
+    "a_cjdl": {
+      "key": "a_cjdl",
+      "name": "长江电力",
+      "market": "A",
+      "category": "A股高股息防御个股",
+      "output_mode": "exact_stock",
+      "long_code": "600900",
+      "long_name": "长江电力 (sh600900)",
+      "short_code": "600900",
+      "short_name": "长江电力 (sh600900)",
+      "fee_rules": {
+        "long_buy_fee": "股票最少买1手（100股）",
+        "long_redeem_free_days": 0,
+        "long_redeem_note": "T+1可卖",
+        "short_service_fee": "无",
+        "short_redeem_free_days": 0,
+        "short_redeem_note": "无惩罚费"
+      },
+      "target_total": 0.09,
+      "target_long": 0.09,
+      "target_short": 0.0,
+      "last_price": 30.64,
+      "ma10": 30.837,
+      "ma20": 31.0305,
+      "ma250": 27.4312,
+      "high20": 31.96,
+      "high60": 31.96,
+      "high250": 31.96,
+      "val_pct": 76.5,
+      "val_pct_max15": 94.7,
+      "rsi14": 50.4,
+      "rsi_max15": 72.9,
+      "dd20": -4.13,
+      "dd60": -4.13,
+      "dd250": -4.13,
+      "vol14_pct": 0.8,
+      "below_ma20": true,
+      "dividend_per_share": 1.0,
+      "buy_trigger_price": 28.99,
+      "deep_buy_trigger_price": 26.67,
+      "sell_trigger_price": 35.09
+    },
+    "us_sp500": {
+      "key": "us_sp500",
+      "name": "标普 500",
+      "market": "US",
+      "category": "美股大盘基石",
+      "output_mode": "us_category",
+      "long_code": "017641 等各家A类",
+      "long_name": "标普500指数（A类长期底仓）",
+      "short_code": "019305 等低费率C类",
+      "short_name": "标普500指数（C类满7天免赎回）",
+      "fee_rules": {
+        "long_buy_fee": "约0.12%-0.15%（1折）",
+        "long_redeem_free_days": 365,
+        "long_redeem_note": "长期持有优选摩根标普500A（017641）等A类",
+        "short_service_fee": "0.30%/年",
+        "short_redeem_free_days": 7,
+        "short_redeem_note": "0申购费，满7天免赎回费"
+      },
+      "target_total": 0.2,
+      "target_long": 0.14,
+      "target_short": 0.06,
+      "last_price": 5.0019,
+      "ma10": 5.1438,
+      "ma20": 5.1317,
+      "ma250": 5.2115,
+      "high20": 5.2429,
+      "high60": 5.5231,
+      "high250": 5.5426,
+      "val_pct": 7.0,
+      "val_pct_max15": 21.8,
+      "rsi14": 35.3,
+      "rsi_max15": 49.6,
+      "dd20": -4.6,
+      "dd60": -9.44,
+      "dd250": -9.76,
+      "vol14_pct": 0.64,
+      "below_ma20": true
+    },
+    "us_ndx100": {
+      "key": "us_ndx100",
+      "name": "纳斯达克 100",
+      "market": "US",
+      "category": "美股科技成长核心",
+      "output_mode": "us_category",
+      "long_code": "016452 等各家A类",
+      "long_name": "纳斯达克100指数（A类长期底仓）",
+      "short_code": "016453 等低费率C类",
+      "short_name": "纳斯达克100指数（C类满7天免赎回）",
+      "fee_rules": {
+        "long_buy_fee": "约0.12%-0.15%（1折）",
+        "long_redeem_free_days": 365,
+        "long_redeem_note": "长期持有优选南方纳指100A（016452）等A类",
+        "short_service_fee": "0.10%-0.30%/年",
+        "short_redeem_free_days": 7,
+        "short_redeem_note": "0申购费，满7天免赎回费"
+      },
+      "target_total": 0.18,
+      "target_long": 0.12,
+      "target_short": 0.06,
+      "last_price": 10.8457,
+      "ma10": 11.187,
+      "ma20": 11.1137,
+      "ma250": 11.6858,
+      "high20": 11.4885,
+      "high60": 12.8355,
+      "high250": 12.9203,
+      "val_pct": 9.7,
+      "val_pct_max15": 21.5,
+      "rsi14": 40.0,
+      "rsi_max15": 50.8,
+      "dd20": -5.59,
+      "dd60": -15.5,
+      "dd250": -16.06,
+      "vol14_pct": 1.26,
+      "below_ma20": true
+    }
+  }
+}
