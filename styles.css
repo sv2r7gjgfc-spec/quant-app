@@ -682,19 +682,6 @@ body {
   border-radius: 10px;
   border: 1px solid var(--border);
 }
-.news-iframe-wrap {
-  margin-top: 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  overflow: hidden;
-  background: #f8fafc;
-}
-.news-iframe-wrap iframe {
-  width: 100%;
-  height: 52vh;
-  border: none;
-  display: block;
-}
 .modal-body-text {
   font-size: 15px;
   line-height: 1.75;
@@ -706,6 +693,8 @@ body {
   word-break: break-word;
 }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.modal-foot-between { justify-content: space-between; align-items: center; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
 .auth-err { color: var(--sell); font-size: 12px; font-weight: 600; margin-top: 8px; min-height: 18px; }
 
 .toast {

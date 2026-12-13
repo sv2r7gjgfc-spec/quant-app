@@ -22,6 +22,8 @@
   let newsVisibleLimit = 80;
   let newsLoadingAll = false;
   let currentModalItem = null;
+  let currentFilteredNews = [];
+  let currentModalIdx = -1;
   let radarTimer = null;
 
   const charts = { curve: null, contrib: null, sector: null };
@@ -252,10 +254,12 @@
     `;
   }
 
-  function openNewsModal(item) {
+  function openNewsModal(item, idx = -1) {
     currentModalItem = item;
+    if (idx >= 0) currentModalIdx = idx;
     const focusTag = item.is_focus ? " ｜ 🔥重点" : "";
-    document.getElementById("news-modal-meta").textContent = `${item.datetime || (item.date + " " + item.time)} ｜ 分类：${item.category || "快讯"}${focusTag}`;
+    const posLabel = currentModalIdx >= 0 && currentFilteredNews.length ? ` ｜ 第 ${currentModalIdx + 1}/${currentFilteredNews.length} 条` : "";
+    document.getElementById("news-modal-meta").textContent = `${item.datetime || (item.date + " " + item.time)} ｜ 分类：${item.category || "快讯"}${focusTag}${posLabel}`;
     document.getElementById("news-modal-tags").innerHTML = (item.tags || []).map((t) => `<span class="tag-muted">#${escapeHtml(t)}</span>`).join("");
     document.getElementById("news-modal-stocks").innerHTML = (item.stocks || []).map((s) => `<span class="stock-chip">相关：${escapeHtml(s)}</span>`).join("");
     document.getElementById("news-modal-body").textContent = item.full_text || item.text || "";
@@ -263,41 +267,39 @@
       .map((u) => `<img class="news-modal-img" src="${escapeHtml(u)}" alt="快讯配图" loading="lazy" />`)
       .join("");
 
-    const wrap = document.getElementById("news-modal-iframe-wrap");
-    const iframe = document.getElementById("news-modal-iframe");
-    const toggleBtn = document.getElementById("btn-news-iframe-toggle");
-    wrap.style.display = "none";
-    iframe.src = "about:blank";
-    toggleBtn.style.display = item.docurl ? "inline-flex" : "none";
-    toggleBtn.textContent = "📄 页内展开原网页";
-
+    document.getElementById("btn-news-prev").disabled = currentModalIdx <= 0;
+    document.getElementById("btn-news-next").disabled = currentModalIdx < 0 || currentModalIdx >= currentFilteredNews.length - 1;
     document.getElementById("news-modal").style.display = "flex";
   }
 
   function closeNewsModal() {
     document.getElementById("news-modal").style.display = "none";
-    document.getElementById("news-modal-iframe-wrap").style.display = "none";
-    document.getElementById("news-modal-iframe").src = "about:blank";
     currentModalItem = null;
+    currentModalIdx = -1;
   }
   document.getElementById("news-modal-close").addEventListener("click", closeNewsModal);
   document.getElementById("news-modal-ok").addEventListener("click", closeNewsModal);
   document.getElementById("news-modal").addEventListener("click", (e) => {
     if (e.target.id === "news-modal") closeNewsModal();
   });
-  document.getElementById("btn-news-iframe-toggle").addEventListener("click", () => {
-    if (!currentModalItem || !currentModalItem.docurl) return;
-    const wrap = document.getElementById("news-modal-iframe-wrap");
-    const iframe = document.getElementById("news-modal-iframe");
-    const btn = document.getElementById("btn-news-iframe-toggle");
-    if (wrap.style.display === "none") {
-      iframe.src = currentModalItem.docurl;
-      wrap.style.display = "block";
-      btn.textContent = "▲ 收起原网页";
-    } else {
-      wrap.style.display = "none";
-      iframe.src = "about:blank";
-      btn.textContent = "📄 页内展开原网页";
+  document.getElementById("btn-news-prev").addEventListener("click", () => {
+    if (currentModalIdx > 0 && currentFilteredNews[currentModalIdx - 1]) {
+      openNewsModal(currentFilteredNews[currentModalIdx - 1], currentModalIdx - 1);
+    }
+  });
+  document.getElementById("btn-news-next").addEventListener("click", () => {
+    if (currentModalIdx >= 0 && currentModalIdx + 1 < currentFilteredNews.length) {
+      openNewsModal(currentFilteredNews[currentModalIdx + 1], currentModalIdx + 1);
+    }
+  });
+  document.getElementById("btn-news-copy").addEventListener("click", async () => {
+    if (!currentModalItem) return;
+    const text = `[${currentModalItem.datetime || currentModalItem.time}] ${currentModalItem.full_text || currentModalItem.text || ""}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("快讯完整正文已复制！");
+    } catch (_) {
+      window.prompt("请复制下面正文：", text);
     }
   });
 
@@ -313,6 +315,7 @@
       }
       return true;
     });
+    currentFilteredNews = filtered;
 
     const limit = newsExpanded ? newsVisibleLimit : 5;
     const visible = filtered.slice(0, limit);
@@ -353,7 +356,10 @@
         )
         .join("");
       container.querySelectorAll(".news-item").forEach((row) => {
-        row.addEventListener("click", () => openNewsModal(visible[Number(row.dataset.idx)]));
+        row.addEventListener("click", () => {
+          const idx = Number(row.dataset.idx);
+          openNewsModal(visible[idx], idx);
+        });
       });
 
       const rem = filtered.length - visible.length;

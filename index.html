@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" href="./static/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./static/icon-180.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css?v=10" />
-  <script src="./static/echarts.min.js?v=10"></script>
+  <link rel="stylesheet" href="./styles.css?v=11" />
+  <script src="./static/echarts.min.js?v=11"></script>
 </head>
 <body>
   <header class="topbar">
@@ -413,11 +413,12 @@
       <div id="news-modal-body" class="modal-body-text"></div>
       <div class="news-complete-tip">✓ 以上为本次快讯 100% 完整正文，已在本页面内直接为您展开，无需跳转新浪财经。</div>
       <div id="news-modal-images" class="news-modal-images"></div>
-      <div id="news-modal-iframe-wrap" class="news-iframe-wrap" style="display:none;">
-        <iframe id="news-modal-iframe" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
-      </div>
-      <div class="modal-foot">
-        <button id="btn-news-iframe-toggle" class="btn-secondary">📄 页内展开原网页</button>
+      <div class="modal-foot modal-foot-between">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btn-news-prev" class="btn-secondary">‹ 上一条</button>
+          <button id="btn-news-next" class="btn-secondary">下一条 ›</button>
+          <button id="btn-news-copy" class="btn-secondary">📋 复制正文</button>
+        </div>
         <button id="news-modal-ok" class="btn-primary">关闭</button>
       </div>
     </div>
@@ -445,7 +446,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="./live_engine.js?v=10"></script>
-  <script src="./app.js?v=10"></script>
+  <script src="./live_engine.js?v=11"></script>
+  <script src="./app.js?v=11"></script>
 </body>
 </html>

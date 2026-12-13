@@ -1,13 +1,13 @@
 // Stale-While-Revalidate 离线壳秒开 Service Worker（实时行情直连国内接口，绝不缓存）
-const CACHE_NAME = "quant-pwa-shell-v10";
+const CACHE_NAME = "quant-pwa-shell-v11";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=10",
-  "./live_engine.js?v=10",
-  "./app.js?v=10",
+  "./styles.css?v=11",
+  "./live_engine.js?v=11",
+  "./app.js?v=11",
   "./manifest.webmanifest",
-  "./static/echarts.min.js?v=10",
+  "./static/echarts.min.js?v=11",
   "./static/icon-180.png",
   "./static/icon-192.png",
   "./static/icon-512.png",
