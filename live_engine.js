@@ -244,38 +244,79 @@
     return "快讯";
   }
 
-  async function fetchSinaNews(limit = 20) {
-    const url = `https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=${Math.max(25, limit + 10)}&zhibo_id=152`;
+  function _parseSinaItem(it, fallbackIdx) {
+    const ctime = String(it.create_time || "");
+    const txt = String(it.rich_text || "").replace(/<[^>]+>/g, "").trim();
+    if (!txt) return null;
+    const rawTags = Array.isArray(it.tag) ? it.tag : [];
+    const tags = rawTags
+      .map((tg) => (typeof tg === "object" && tg?.name ? String(tg.name).trim() : typeof tg === "string" ? tg.trim() : ""))
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const images = [];
+    const mm = it.multimedia;
+    const mmList = Array.isArray(mm) ? mm : mm && typeof mm === "object" ? [mm] : [];
+    for (const mObj of mmList) {
+      if (!mObj || typeof mObj !== "object") continue;
+      for (const kName of ["img_url", "url", "thumb_url", "src"]) {
+        let u = String(mObj[kName] || "").trim();
+        if (u.startsWith("//")) u = "https:" + u;
+        else if (u.startsWith("http://")) u = "https://" + u.slice(7);
+        if (u.startsWith("https://") && !images.includes(u)) {
+          images.push(u);
+          break;
+        }
+      }
+    }
+
+    const stocks = [];
+    if (it.ext) {
+      try {
+        const extObj = typeof it.ext === "string" ? JSON.parse(it.ext) : it.ext;
+        for (const st of extObj?.stocks || []) {
+          const lbl = String(st?.key || st?.name || st?.symbol || "").trim();
+          if (lbl && !stocks.includes(lbl)) stocks.push(lbl);
+        }
+      } catch (_) {}
+    }
+
+    let docurl = String(it.docurl || "").trim();
+    if (docurl.startsWith("http://")) docurl = "https://" + docurl.slice(7);
+    if (!docurl) docurl = "https://finance.sina.com.cn/7x24/";
+
+    const isFocus = it.is_focus === 1 || it.is_focus === "1" || it.is_focus === true || it.top_value === 1 || it.top_value === "1";
+    return {
+      id: String(it.id || fallbackIdx + 1),
+      time: ctime.length >= 16 ? ctime.slice(11, 16) : ctime,
+      date: ctime.slice(0, 10),
+      datetime: ctime,
+      text: txt.length > 85 ? txt.slice(0, 85) + "..." : txt,
+      full_text: txt,
+      docurl,
+      category: _classifyNewsCategory(txt, tags.join(" ")),
+      tags,
+      is_focus: isFocus,
+      images: images.slice(0, 4),
+      stocks: stocks.slice(0, 6),
+    };
+  }
+
+  async function fetchSinaNews(limit = 100) {
+    const pageSize = Math.min(100, Math.max(50, limit));
+    const url = `https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=${pageSize}&zhibo_id=152`;
     const data = await _jsonp(url, "callback", 6000);
     const feed = data?.result?.data?.feed?.list || [];
     const newsList = [];
-    for (const it of feed) {
-      const ctime = String(it.create_time || "");
-      const txt = String(it.rich_text || "").replace(/<[^>]+>/g, "").trim();
-      if (!txt) continue;
-      const rawTags = Array.isArray(it.tag) ? it.tag : [];
-      const tags = rawTags
-        .map((tg) => (typeof tg === "object" && tg?.name ? String(tg.name).trim() : typeof tg === "string" ? tg.trim() : ""))
-        .filter(Boolean)
-        .slice(0, 4);
-      const docurl = String(it.docurl || "").trim() || "https://finance.sina.com.cn/7x24/";
-      newsList.push({
-        id: String(it.id || newsList.length + 1),
-        time: ctime.length >= 16 ? ctime.slice(11, 16) : ctime,
-        date: ctime.slice(0, 10),
-        datetime: ctime,
-        text: txt.length > 85 ? txt.slice(0, 85) + "..." : txt,
-        full_text: txt,
-        docurl,
-        category: _classifyNewsCategory(txt, tags.join(" ")),
-        tags,
-      });
+    for (let i = 0; i < feed.length; i++) {
+      const parsed = _parseSinaItem(feed[i], i);
+      if (parsed) newsList.push(parsed);
       if (newsList.length >= limit) break;
     }
     if (newsList.length) return newsList;
 
     // 兜底备用：东方财富 7x24 财经快讯 JSONP
-    const emUrl = `https://np-listapi.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=${limit}&req_trace=1`;
+    const emUrl = `https://np-listapi.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=${Math.min(100, limit)}&req_trace=1`;
     const emData = await _jsonp(emUrl, "callback", 6000);
     const emList = emData?.data?.fastNewsList || [];
     for (const it of emList) {
@@ -294,9 +335,42 @@
         docurl: `https://finance.eastmoney.com/a/${it.code || ""}.html`,
         category: _classifyNewsCategory(fullTxt, ""),
         tags: [],
+        is_focus: false,
+        images: [],
+        stocks: [],
       });
     }
     return newsList;
+  }
+
+  async function fetchAllTodayNews(onProgress) {
+    const todayPrefix = getBeijingNow().dateStr;
+    const seen = new Set();
+    const items = [];
+    const maxPages = 15;
+    for (let page = 1; page <= maxPages; page++) {
+      const url = `https://zhibo.sina.com.cn/api/zhibo/feed?page=${page}&page_size=100&zhibo_id=152`;
+      const data = await _jsonp(url, "callback", 7000);
+      const feed = data?.result?.data?.feed?.list || [];
+      if (!feed.length) break;
+      let reachedYesterday = false;
+      for (let i = 0; i < feed.length; i++) {
+        const it = feed[i];
+        const ctime = String(it.create_time || "");
+        if (!ctime.startsWith(todayPrefix)) {
+          if (ctime.slice(0, 10) < todayPrefix) reachedYesterday = true;
+          continue;
+        }
+        const parsed = _parseSinaItem(it, items.length + i);
+        if (parsed && !seen.has(parsed.id)) {
+          seen.add(parsed.id);
+          items.push(parsed);
+        }
+      }
+      if (typeof onProgress === "function") onProgress(items.length, page);
+      if (reachedYesterday) break;
+    }
+    return items;
   }
 
   function normalizeCustomSymbol(rawCode) {
@@ -1254,6 +1328,7 @@
     fetchTencentQuotes,
     fetchEastmoneyMacro,
     fetchSinaNews,
+    fetchAllTodayNews,
     fetchSingleQuotePreview,
     getAllRequiredSymbols,
     computeLiveSnapshot,

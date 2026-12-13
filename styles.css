@@ -286,6 +286,42 @@ body {
 .pill-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
 .news-list-clickable { display: flex; flex-direction: column; gap: 6px; }
+.news-list-clickable.expanded { max-height: 62vh; overflow-y: auto; padding-right: 4px; }
+
+.news-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.news-search-row input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #fff;
+}
+.news-more-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.news-item.is-focus {
+  border-left: 3px solid #dc2626;
+  background: #fffbfb;
+}
+.focus-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #dc2626;
+  background: #fee2e2;
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
 
 .news-item {
   display: flex;
@@ -603,9 +639,10 @@ body {
   border-radius: 16px;
   padding: 20px;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
-  max-height: 85vh;
+  max-height: 88vh;
   overflow-y: auto;
 }
+.modal-card-lg { max-width: 680px; }
 .auth-card { max-width: 400px; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .modal-head h3 { font-size: 17px; color: var(--navy); }
@@ -619,7 +656,45 @@ body {
   cursor: pointer;
 }
 .modal-meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-.modal-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.modal-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.stock-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #dbeafe;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.news-complete-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #059669;
+  font-weight: 600;
+}
+.news-modal-images {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.news-modal-img {
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.news-iframe-wrap {
+  margin-top: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+.news-iframe-wrap iframe {
+  width: 100%;
+  height: 52vh;
+  border: none;
+  display: block;
+}
 .modal-body-text {
   font-size: 15px;
   line-height: 1.75;

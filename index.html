@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" href="./static/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./static/icon-180.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
-  <script src="./static/echarts.min.js?v=9"></script>
+  <link rel="stylesheet" href="./styles.css?v=10" />
+  <script src="./static/echarts.min.js?v=10"></script>
 </head>
 <body>
   <header class="topbar">
@@ -93,19 +93,26 @@
           <div class="news-box-head">
             <div class="news-title-group">
               <strong>📰 今日实时财经快讯</strong>
-              <span class="muted">（点击任意快讯可看全文与原文链接）</span>
+              <span id="news-count-badge" class="tag-muted">最新快讯</span>
+              <span class="muted">（页内直读全文，不跳出）</span>
             </div>
             <div class="news-controls">
               <div id="news-filter-pills" class="filter-pills">
                 <button class="pill-btn active" data-cat="全部">全部</button>
+                <button class="pill-btn" data-cat="重点">🔥重点</button>
                 <button class="pill-btn" data-cat="A股">A股</button>
                 <button class="pill-btn" data-cat="美股">美股</button>
                 <button class="pill-btn" data-cat="宏观">宏观</button>
               </div>
-              <button id="btn-toggle-news" class="btn-link">展开全部</button>
+              <button id="btn-toggle-news" class="btn-link">展开今日全部快讯</button>
             </div>
           </div>
+          <div id="news-search-row" class="news-search-row" style="display:none;">
+            <input type="text" id="inp-news-search" placeholder="🔍 搜索今日快讯关键词（如：英伟达、美联储、红利、央行、芯片...）" />
+            <button id="btn-clear-news-search" class="btn-link" style="display:none;">清空</button>
+          </div>
           <div id="today-news-strip" class="news-list-clickable"></div>
+          <div id="news-load-more-row" class="news-more-row" style="display:none;"></div>
         </div>
       </div>
 
@@ -393,19 +400,25 @@
     </button>
   </nav>
 
-  <!-- 快讯全文详情弹窗 -->
+  <!-- 快讯页内沉浸全文弹窗（绝不跳去新浪财经） -->
   <div id="news-modal" class="modal-backdrop" style="display:none;">
-    <div class="modal-card">
+    <div class="modal-card modal-card-lg">
       <div class="modal-head">
-        <h3>📰 财经快讯详情</h3>
+        <h3>📰 财经快讯页内原文阅读</h3>
         <button id="news-modal-close" class="modal-close-btn" aria-label="关闭">✕</button>
       </div>
       <div id="news-modal-meta" class="modal-meta"></div>
       <div id="news-modal-tags" class="modal-tags"></div>
+      <div id="news-modal-stocks" class="modal-tags"></div>
       <div id="news-modal-body" class="modal-body-text"></div>
+      <div class="news-complete-tip">✓ 以上为本次快讯 100% 完整正文，已在本页面内直接为您展开，无需跳转新浪财经。</div>
+      <div id="news-modal-images" class="news-modal-images"></div>
+      <div id="news-modal-iframe-wrap" class="news-iframe-wrap" style="display:none;">
+        <iframe id="news-modal-iframe" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
+      </div>
       <div class="modal-foot">
-        <a id="news-modal-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-primary">查看新浪财经原文 ↗</a>
-        <button id="news-modal-ok" class="btn-secondary">关闭</button>
+        <button id="btn-news-iframe-toggle" class="btn-secondary">📄 页内展开原网页</button>
+        <button id="news-modal-ok" class="btn-primary">关闭</button>
       </div>
     </div>
   </div>
@@ -432,7 +445,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="./live_engine.js?v=9"></script>
-  <script src="./app.js?v=9"></script>
+  <script src="./live_engine.js?v=10"></script>
+  <script src="./app.js?v=10"></script>
 </body>
 </html>
