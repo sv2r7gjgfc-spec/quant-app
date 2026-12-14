@@ -463,21 +463,33 @@
 
     const shTs = String(hs300.time || "");
     const shDateStr = shTs.length >= 8 ? `${shTs.slice(0, 4)}-${shTs.slice(4, 6)}-${shTs.slice(6, 8)}` : "";
+    const hhmm = bj.hh * 100 + bj.mm;
     const aMarketOpenToday = !bj.isWeekend && shDateStr === bj.dateStr;
+    const inTradingWindow = hhmm >= 930 && hhmm <= 1500;
+    const tradingWindowOpen = aMarketOpenToday && inTradingWindow;
 
     const usHolMap = model.us_holidays || {};
     const usHolidayReason = bj.isWeekend ? "周末休市" : String(usHolMap[bj.dateStr] || "");
     const usOpenTonight = !bj.isWeekend && !usHolidayReason;
 
+    let closedReason = "";
+    if (!aMarketOpenToday) closedReason = "休市";
+    else if (hhmm < 930) closedReason = "未开盘";
+    else if (hhmm > 1500) closedReason = "已收盘";
+
     let calendarStatus = "";
     if (bj.isWeekend) {
-      calendarStatus = "今日周末休市 · 不做隔日预判，待交易日 14:40 现场决策";
+      calendarStatus = "今日周末休市 · 仅交易日 09:30~15:00 生成操作建议";
     } else if (shDateStr !== bj.dateStr) {
-      calendarStatus = `今日非A股开盘时段（最新交易日 ${shDateStr || model.history_end || "--"}）`;
+      calendarStatus = `今日非A股交易日（最新交易日 ${shDateStr || model.history_end || "--"} · 当前建议 ¥0）`;
+    } else if (hhmm < 930) {
+      calendarStatus = `今日盘前未开盘（${bj.timeStr.slice(0, 5)} · 09:30 开盘后生成建议）`;
+    } else if (hhmm > 1500) {
+      calendarStatus = `今日 15:00 已收盘（${bj.timeStr.slice(0, 5)} · 明日 09:30 更新建议）`;
     } else if (!usOpenTonight) {
-      calendarStatus = `中国交易日实时运行中（${bj.dateStr}｜🇺🇸今晚${usHolidayReason}休市）`;
+      calendarStatus = `中国交易时段运行中（${bj.dateStr}｜🇺🇸今晚${usHolidayReason}休市）`;
     } else {
-      calendarStatus = `中国交易日实时运行中（${bj.dateStr} · 14:40决策窗口）`;
+      calendarStatus = `中国交易时段运行中（${bj.dateStr} 09:30~15:00）`;
     }
 
     const nqFut = macro["hf_NQ"] || { price: 0, pct: quotes["sh513100"]?.pct || 0 };
@@ -492,6 +504,9 @@
       a_quote_date: shDateStr,
       is_weekend: bj.isWeekend,
       a_market_open_today: aMarketOpenToday,
+      in_trading_window: inTradingWindow,
+      trading_window_open: tradingWindowOpen,
+      closed_reason: closedReason,
       us_market_open_tonight: usOpenTonight,
       us_holiday_reason: usHolidayReason,
       calendar_status: calendarStatus,
@@ -928,7 +943,14 @@
     const esFutPct = Number(snap.us_futures?.hf_ES?.pct || 0);
     const nqFutPct = Number(snap.us_futures?.hf_NQ?.pct || 0);
 
-    if (!isOpen) {
+    const canTradeNow = snap.trading_window_open !== undefined ? Boolean(snap.trading_window_open) : isOpen;
+    const closedReason = String(snap.closed_reason || (!isOpen ? "休市" : "已收盘"));
+
+    if (!canTradeNow) {
+      const splitClosed =
+        closedReason === "未开盘"
+          ? "盘前未开盘 · 09:30 开盘后生成建议（¥0）"
+          : `当前${closedReason} · 仅交易日 09:30~15:00 有效（¥0）`;
       const closedDecisions = order.map((k) => ({
         ...assetMetrics[k],
         action: "MARKET_CLOSED",
@@ -938,24 +960,26 @@
         sell_short_amount: 0,
         sell_amount: 0,
         sell_ratio_pct: 0,
-        long_action_text: "休市 ¥0",
-        short_action_text: "休市 ¥0",
-        split_plan_text: "非交易日休市 · ¥0",
-        intraday_tag: "⏸️ 今日休市",
-        fee_tip: "非中国交易日，待开盘日 14:40 依据当天实时状况现场决策。",
-        signal_reasons: ["今日休市，不做任何隔日预判或买卖指令。"],
+        long_action_text: `${closedReason} ¥0`,
+        short_action_text: `${closedReason} ¥0`,
+        split_plan_text: splitClosed,
+        intraday_tag: "",
+        fee_tip: "仅在中国交易日 09:30~15:00 基金可当日净值成交窗口内生成买入指令。",
+        signal_reasons: [`当前处于${closedReason}时段，不做隔日或盘外买入建议（¥0）。`],
       }));
       const ce = assetMetrics["a_cjdl"].cjdl_extra;
       const closedSummary = [
-        `⏸️ ${snap.calendar_status}。今日买入 ¥0、卖出 ¥0，不做任何操作。`,
+        `⏸️ ${snap.calendar_status}。今日建议总买入 ¥0、卖出 ¥0。`,
         dynamicRegime.summary_text,
-        `长江电力（600900）云端买点：≤ ¥${ce.buy_trigger_price.toFixed(2)} 买 1 手 / ≤ ¥${ce.deep_buy_trigger_price.toFixed(2)} 买 2 手（当前 ¥${ce.live_price.toFixed(2)}｜狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）。`,
+        `长江电力（600900）参考触发价：≤ ¥${ce.buy_trigger_price.toFixed(2)} 买 1 手 / ≤ ¥${ce.deep_buy_trigger_price.toFixed(2)} 买 2 手（最新 ¥${ce.live_price.toFixed(2)}｜狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）。`,
       ];
       return {
         generated_at: snap.fetched_at,
-        window_label: "14:40",
+        window_label: "09:30~15:00",
         calendar_status: snap.calendar_status,
-        a_market_open_today: false,
+        a_market_open_today: isOpen,
+        trading_window_open: false,
+        closed_reason: closedReason,
         us_market_open_tonight: usOpenTonight,
         us_holiday_reason: usHolidayReason,
         total_portfolio_value: Number(totalValue.toFixed(2)),
@@ -1010,7 +1034,7 @@
       }
       const isBond = BOND_KEYS.includes(ak);
       if ((!isBond && dp >= 0.80) || (isBond && dp >= 0.25)) {
-        aSkipReasons[ak] = `盘中实时上涨 ${dp >= 0 ? "+" : ""}${dp.toFixed(2)}%（性价比走低），今日不追高`;
+        aSkipReasons[ak] = `今日预估上涨 ${dp >= 0 ? "+" : ""}${dp.toFixed(2)}%（性价比走低），今日不追高`;
         continue;
       }
       const sc = isBond
@@ -1057,7 +1081,7 @@
           long_action_text: "底仓锁死不动（¥0）",
           short_action_text: `🔴 卖出 ${cfg.short_code || "C类"} ¥${Math.round(sAmt).toLocaleString("zh-CN")} (-${m.sell_ratio_pct.toFixed(0)}%)`,
           split_plan_text: `🔴 赎回免手续费波段仓 ¥${Math.round(sAmt).toLocaleString("zh-CN")} → 转入 110018 债基B 蓄水`,
-          intraday_tag: "🔴 泡沫破位止盈",
+          intraday_tag: "",
           fee_tip: "仅卖出已满期免赎回费波段仓，资金转入 110018 债基B备用，A类底仓不动。",
         });
         continue;
@@ -1072,7 +1096,7 @@
           long_action_text: "偏热停投（¥0）",
           short_action_text: "持有待涨（¥0）",
           split_plan_text: "🟡 估值偏热停投（¥0），持有待涨不追高",
-          intraday_tag: "🟡 偏热停投防追高",
+          intraday_tag: "",
           fee_tip: "当前处于偏热区间但未破位，停止追高买入、继续持有防卖飞。",
         });
         continue;
@@ -1082,20 +1106,20 @@
         const ce = m.cjdl_extra;
         let buyLong = 0;
         let longTxt = "未到触发价 · 今日 ¥0";
-        let splitTxt = `👀 盯盘等待中（买点 ≤ ¥${ce.buy_trigger_price.toFixed(2)}｜狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")} 待命）`;
-        let intradayTag = `👀 距买点 ${ce.gap_to_buy_pct >= 0 ? "+" : ""}${ce.gap_to_buy_pct.toFixed(2)}%`;
+        let splitTxt = `👀 等待买点（触发价 ≤ ¥${ce.buy_trigger_price.toFixed(2)}｜狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）`;
+        let intradayTag = "";
         const reasons = [];
         if (ce.hit_zone && ce.suggested_lots > 0) {
           buyLong = Math.round(ce.suggested_buy_cost);
           m.action = "BUY";
-          reasons.push(`盘中实时股价 ¥${ce.live_price.toFixed(2)} 跌破触发价 ¥${ce.buy_trigger_price.toFixed(2)}（动态股息率 ${ce.div_yield_pct}%）`);
+          reasons.push(`实时股价 ¥${ce.live_price.toFixed(2)} 触及触发价 ¥${ce.buy_trigger_price.toFixed(2)}（动态股息率 ${ce.div_yield_pct}%）`);
           longTxt = `🟢 买入 ${ce.suggested_lots} 手（${ce.suggested_shares}股 ≈ ¥${buyLong.toLocaleString("zh-CN")}）`;
-          splitTxt = `⚡ 证券账户挂单买 ${ce.suggested_lots} 手（${ce.suggested_shares}股 ≈ ¥${buyLong.toLocaleString("zh-CN")}，从狙击池扣除）`;
-          intradayTag = `⚡ 触及买点 (${ce.suggested_lots}手)`;
+          splitTxt = `⚡ 证券账户买 ${ce.suggested_lots} 手（${ce.suggested_shares}股 ≈ ¥${buyLong.toLocaleString("zh-CN")}，从狙击池扣除）`;
+          intradayTag = "";
           cjdlNote = `⚡ 已触达买点，建议买入 ${ce.suggested_lots} 手（约 ¥${buyLong.toLocaleString("zh-CN")}）`;
         } else {
           m.action = "HOLD";
-          reasons.push(`盘中实时价 ¥${ce.live_price.toFixed(2)} 未跌破触发价 ¥${ce.buy_trigger_price.toFixed(2)}（差 ${ce.gap_to_buy_pct >= 0 ? "+" : ""}${ce.gap_to_buy_pct.toFixed(2)}%）`);
+          reasons.push(`当前股价 ¥${ce.live_price.toFixed(2)} 未跌破触发价 ¥${ce.buy_trigger_price.toFixed(2)}（差 ${ce.gap_to_buy_pct >= 0 ? "+" : ""}${ce.gap_to_buy_pct.toFixed(2)}%）`);
           cjdlNote = `现价 ¥${ce.live_price.toFixed(2)}（买点 ≤ ¥${ce.buy_trigger_price.toFixed(2)}）`;
         }
         totalBuyLong += buyLong;
@@ -1122,21 +1146,20 @@
         let splitTxt, intradayTag, longTxt, shortTxt;
         if (buyTot > 0) {
           m.action = "BUY";
-          const dipLbl = isADip ? "急跌抄底加码" : dp < -0.15 ? "盘中绿盘多买" : "今日优选中枢定投";
-          reasons.push(`8核智选精选（预算池 ¥${aBudget}｜占比 ${m.cur_weight_pct}%→动态目标 ${m.opt_weight_pct}%｜盘中实时 ${dp >= 0 ? "+" : ""}${dp.toFixed(2)}%）`);
+          reasons.push(`8核智选精选（预算池 ¥${aBudget}｜占比 ${m.cur_weight_pct}%→动态目标 ${m.opt_weight_pct}%｜预估 ${dp >= 0 ? "+" : ""}${dp.toFixed(2)}%）`);
           const sCls = k === "a_yifangda_bond" ? "B" : "C";
           const parts = [];
           if (buyLong > 0) parts.push(`${cfg.long_code}(A类) ¥${buyLong}`);
           if (buyShort > 0) parts.push(`${cfg.short_code}(${sCls}类) ¥${buyShort}`);
           splitTxt = `🎯 今日买入：${parts.join(" ＋ ")}`;
-          intradayTag = dp < -0.1 ? `📉 ${dipLbl}` : `⚖️ ${dipLbl}`;
+          intradayTag = "";
           longTxt = buyLong > 0 ? `🟢 买 ${cfg.long_code}(A) ¥${buyLong}` : "今日不买（¥0）";
           shortTxt = buyShort > 0 ? `🟢 买 ${cfg.short_code}(${sCls}) ¥${buyShort}` : "今日不买（¥0）";
         } else {
           m.action = "HOLD";
           reasons.push(aSkipReasons[k] || "今日优先把 A 股预算集中给更有性价比的 1~2 只标的，本基今日休整。");
           splitTxt = "⚪ 今日轮休不买（¥0，聚焦前 2 只更优标的）";
-          intradayTag = dp > 0.2 ? "📈 偏贵休整" : "⚪ 今日轮休";
+          intradayTag = "";
           longTxt = "今日不买（¥0）";
           shortTxt = "今日不买（¥0）";
         }
@@ -1168,7 +1191,7 @@
           long_action_text: "美股休市（¥0）",
           short_action_text: "美股休市（¥0）",
           split_plan_text: `🇺🇸 今晚${usHolidayReason}休市 · QDII停申购 ¥0`,
-          intraday_tag: `🇺🇸 ${usHolidayReason}`,
+          intraday_tag: "",
           fee_tip: "自动识别美股法定节假日，避免在 4 个 App 白操作下单失败。",
           signal_reasons: [`🇺🇸 今晚美股因【${usHolidayReason}】休市，今日美股买入 ¥0。`],
         });
@@ -1237,15 +1260,12 @@
       let intradayTag;
       if (buyTot > 0) {
         m.action = "BUY";
-        const deltaB = buyTot - baseAmt;
-        if (effPct <= -0.35 || deltaB > 0) intradayTag = `📉 盘中逢跌加码 (${deltaB >= 0 ? "+" : ""}¥${deltaB})`;
-        else if (effPct >= 0.35 || deltaB < 0) intradayTag = `📈 涨势缩量控费 (¥${deltaB})`;
-        else intradayTag = "⚖️ 盘中均衡定投";
-        reasons.push(`双层实时估值（昨夜收盘 ${prevP >= 0 ? "+" : ""}${prevP.toFixed(2)}% ＋ 今日期指 ${futP >= 0 ? "+" : ""}${futP.toFixed(2)}% → 综合 ${effPct >= 0 ? "+" : ""}${effPct.toFixed(2)}%｜分位 ${valPct}%｜汇率 ${usdcnyPrice.toFixed(2)}），严格按 4 账户限购天花板拆单。`);
+        intradayTag = "";
+        reasons.push(`美股参考估值（昨夜收盘 ${prevP >= 0 ? "+" : ""}${prevP.toFixed(2)}% ＋ 期指 ${futP >= 0 ? "+" : ""}${futP.toFixed(2)}% → 综合 ${effPct >= 0 ? "+" : ""}${effPct.toFixed(2)}%｜分位 ${valPct}%｜汇率 ${usdcnyPrice.toFixed(2)}），按 4 账户限购拆单买入 A类 ¥${buyLong} / C类 ¥${buyShort}。`);
       } else {
         m.action = "HOLD";
-        intradayTag = effPct >= 1.2 ? "📈 急涨停追 ¥0" : "⚪ 今日观望 ¥0";
-        reasons.push(`综合估值 ${effPct >= 0 ? "+" : ""}${effPct.toFixed(2)}% 偏贵或处于 ${valPct}% 高位区，今日暂停追高。`);
+        intradayTag = "";
+        reasons.push(`美股综合参考 ${effPct >= 0 ? "+" : ""}${effPct.toFixed(2)}% 偏贵或处于 ${valPct}% 高位区，今日暂停追高。`);
       }
 
       totalBuyLong += buyLong;
@@ -1269,18 +1289,18 @@
     const sellItems = decisions.filter((d) => d.action === "SELL");
     let verdict = "";
     if (totalBuy === 0 && totalSell === 0) {
-      verdict = "今日市场盘中偏贵且未触发大周期止盈，最佳操作是：空手观望（买入 ¥0 / 卖出 ¥0）。";
+      verdict = "今日市场估值偏贵且未触发大周期止盈，建议空手观望（买入 ¥0 / 卖出 ¥0）。";
     } else if (totalBuy === 0 && totalSell > 0) {
       verdict = `今日不新增买入（¥0），触发大周期止盈信号，建议卖出已满期 C/B 类波段仓合计 ¥${totalSell.toLocaleString("zh-CN")}。`;
     } else {
       const parts = buyItems.map((d) => `${d.name}(¥${d.buy_amount})`);
-      verdict = `今日实时建议合计买入 ¥${totalBuy.toLocaleString("zh-CN")}（A类长期底仓 ¥${totalBuyLong.toLocaleString("zh-CN")} ＋ C/B类波段 ¥${totalBuyShort.toLocaleString("zh-CN")}）：${parts.join("、")}`;
+      verdict = `今日建议合计买入 ¥${totalBuy.toLocaleString("zh-CN")}（A类长期底仓 ¥${totalBuyLong.toLocaleString("zh-CN")} ＋ C/B类波段 ¥${totalBuyShort.toLocaleString("zh-CN")}）：${parts.join("、")}`;
     }
 
     const summaryLines = [
       verdict,
       dynamicRegime.summary_text,
-      `8核有效持仓 ¥${totalValue.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}（剩余定投子弹 ¥${Math.round(dcaCashRem).toLocaleString("zh-CN")}｜长电狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）｜实时切片：沪深300 ${hs300Pct >= 0 ? "+" : ""}${hs300Pct.toFixed(2)}%、标普ES ${esFutPct >= 0 ? "+" : ""}${esFutPct.toFixed(2)}%、纳指NQ ${nqFutPct >= 0 ? "+" : ""}${nqFutPct.toFixed(2)}%、汇率 ${usdcnyPrice.toFixed(4)}。`,
+      `8核有效持仓 ¥${totalValue.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}（剩余定投子弹 ¥${Math.round(dcaCashRem).toLocaleString("zh-CN")}｜长电狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）｜参考行情：沪深300 ${hs300Pct >= 0 ? "+" : ""}${hs300Pct.toFixed(2)}%、标普ES ${esFutPct >= 0 ? "+" : ""}${esFutPct.toFixed(2)}%、纳指NQ ${nqFutPct >= 0 ? "+" : ""}${nqFutPct.toFixed(2)}%、汇率 ${usdcnyPrice.toFixed(4)}。`,
     ];
     if (sellItems.length) {
       summaryLines.push(`🔴 大周期高点止盈：${sellItems.map((d) => `${d.name}(卖¥${d.sell_short_amount})`).join("、")} 破位触发止盈，建议赎回转入 110018 债基B。`);
@@ -1289,9 +1309,11 @@
 
     return {
       generated_at: snap.fetched_at,
-      window_label: "14:40",
+      window_label: "09:30~15:00",
       calendar_status: snap.calendar_status,
-      a_market_open_today: true,
+      a_market_open_today: isOpen,
+      trading_window_open: true,
+      closed_reason: "",
       us_market_open_tonight: usOpenTonight,
       us_holiday_reason: usHolidayReason,
       total_portfolio_value: Number(totalValue.toFixed(2)),
@@ -1725,7 +1747,7 @@
     if (bondPct > 0 && shPct < 0) pulseParts.push(`十年国债ETF（+${bondPct.toFixed(2)}%）发挥股债跷跷板压舱石作用`);
     const usLead = Math.abs(nqFutPct) > 0.05 ? nqFutPct : nqPct;
     if (usLead >= 0.8) pulseParts.push(`美股科技算力情绪偏强（纳指方向 +${usLead.toFixed(2)}%）`);
-    else if (usLead <= -0.8) pulseParts.push(`美股科技线承压回调（纳指方向 ${usLead.toFixed(2)}%），留意14:40 QDII低吸机会`);
+    else if (usLead <= -0.8) pulseParts.push(`美股科技线承压回调（纳指方向 ${usLead.toFixed(2)}%），留意14:40 QDII定投节奏`);
     else pulseParts.push(`美股大盘与期指平稳震荡（纳指方向 ${usLead >= 0 ? "+" : ""}${usLead.toFixed(2)}%）`);
 
     const volatiles = [...mag7, ...usCore, ...aDividend, ...aLeaders, ...customWatchlist]

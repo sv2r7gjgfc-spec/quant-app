@@ -1,13 +1,13 @@
 // Network-First(HTML与data/*.json) + Stale-While-Revalidate(静态图标/库) Service Worker（实时行情直连国内接口）
-const CACHE_NAME = "quant-pwa-shell-v14";
+const CACHE_NAME = "quant-pwa-shell-v15";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=14",
-  "./live_engine.js?v=14",
-  "./app.js?v=14",
+  "./styles.css?v=15",
+  "./live_engine.js?v=15",
+  "./app.js?v=15",
   "./manifest.webmanifest",
-  "./static/echarts.min.js?v=14",
+  "./static/echarts.min.js?v=15",
   "./static/icon-180.png",
   "./static/icon-192.png",
   "./static/icon-512.png",

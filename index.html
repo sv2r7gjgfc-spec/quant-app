@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" href="./static/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./static/icon-180.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css?v=14" />
-  <script src="./static/echarts.min.js?v=14"></script>
+  <link rel="stylesheet" href="./styles.css?v=15" />
+  <script src="./static/echarts.min.js?v=15"></script>
 </head>
 <body>
   <header class="topbar">
@@ -65,7 +65,7 @@
           <span id="kpi-total-sub" class="kpi-sub">每日动态呼吸中枢：美20% / 红利30% / 固收50%</span>
         </div>
         <div class="kpi-card kpi-buy">
-          <span class="kpi-label">今日盘中建议总买入</span>
+          <span class="kpi-label">今日建议总买入</span>
           <strong id="kpi-total-buy" class="kpi-value">--</strong>
           <span id="kpi-buy-split" class="kpi-sub">A类底仓 -- ｜ C/B类波段 --</span>
         </div>
@@ -78,7 +78,7 @@
 
       <div class="card summary-card">
         <div class="card-header">
-          <h2>💡 今日 14:40 现场指令（随盘中每 30 秒动态调节）</h2>
+          <h2>💡 今日操作指令（仅交易日 09:30~15:00 有效）</h2>
           <div class="card-actions">
             <span id="fetched-at-tag" class="tag-muted">更新于 --</span>
             <button id="btn-apply-today" class="btn-success">✓ 一键确认今日已跟单</button>
@@ -448,7 +448,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="./live_engine.js?v=14"></script>
-  <script src="./app.js?v=14"></script>
+  <script src="./live_engine.js?v=15"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

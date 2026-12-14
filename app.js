@@ -195,27 +195,26 @@
   }
 
   /* ==================== TAB 1: 今日指令 + 可点击快讯 ==================== */
-  function getActionBadge(action) {
+  function getActionBadge(action, closedReason) {
     if (action === "BUY") return `<span class="badge badge-BUY">🟢 建议买入</span>`;
     if (action === "SELL") return `<span class="badge badge-SELL">🔴 高点卖出</span>`;
     if (action === "HOLD_WAIT") return `<span class="badge badge-HOLD_WAIT">🟡 不追高观望</span>`;
-    if (action === "MARKET_CLOSED") return `<span class="badge badge-MARKET_CLOSED">⏸️ 休市无操作</span>`;
+    if (action === "MARKET_CLOSED") return `<span class="badge badge-MARKET_CLOSED">⏸️ ${escapeHtml(closedReason || "非交易时段")}无操作</span>`;
     return `<span class="badge badge-HOLD">⚪ 今日不买</span>`;
   }
 
-  function renderDecisionCard(d) {
-    const dayLabel = d.market === "US" ? "综合实时(昨收+期指)" : "盘中实时估值";
+  function renderDecisionCard(d, closedReason) {
+    const dayLabel = d.market === "US" ? "美股参考涨跌" : "今日预估涨跌";
     const mutedCls = d.action === "HOLD" ? "is-muted" : "";
-    const tagHtml = d.intraday_tag ? `<span class="intraday-tag">${escapeHtml(d.intraday_tag)}</span>` : "";
     const splitHtml = d.split_plan_text ? `<div class="split-plan-bar">${escapeHtml(d.split_plan_text)}</div>` : "";
     return `
       <div class="d-card action-${d.action} ${mutedCls}">
         <div class="d-top">
           <div>
-            <div class="d-title">${escapeHtml(d.name)}${tagHtml}</div>
+            <div class="d-title">${escapeHtml(d.name)}</div>
             <div class="d-cat">${escapeHtml(d.category)} ｜ 当前 ${fmtMoney(d.cur_amount)}（${d.cur_weight_pct}% → 动态目标 ${d.opt_weight_pct}%）</div>
           </div>
-          ${getActionBadge(d.action)}
+          ${getActionBadge(d.action, closedReason)}
         </div>
         ${splitHtml}
         <div class="dual-track-box">
@@ -507,13 +506,15 @@
     const bjToday = QuantEngine.getBeijingNow().dateStr;
     const alreadyApplied = vaultData.last_applied_date === bjToday;
     const hasOrders = plan.total_buy_today > 0 || plan.total_sell_today > 0;
-    const canApply = plan.a_market_open_today && hasOrders && !alreadyApplied;
+    const winOpen = plan.trading_window_open !== undefined ? Boolean(plan.trading_window_open) : Boolean(plan.a_market_open_today);
+    const canApply = winOpen && hasOrders && !alreadyApplied;
 
     const applyBtn = document.getElementById("btn-apply-today");
     const undoBtn = document.getElementById("btn-undo-apply");
-    if (!plan.a_market_open_today) {
+    if (!winOpen) {
       applyBtn.disabled = true;
-      applyBtn.textContent = "⏸️ 今日休市 · 无需跟单";
+      const cr = plan.closed_reason || "休市";
+      applyBtn.textContent = cr === "已收盘" ? "⏸️ 15:00已收盘 · 明日09:30更新" : cr === "未开盘" ? "⏸️ 盘前未开盘 · 09:30更新" : "⏸️ 今日休市 · 无需跟单";
     } else if (alreadyApplied) {
       applyBtn.disabled = true;
       applyBtn.textContent = "✓ 今日已记账";
@@ -550,8 +551,8 @@
     const aShareList = plan.decisions
       .filter((d) => d.market === "A" && d.key !== "a_cjdl")
       .sort((a, b) => (actRank[a.action] ?? 9) - (actRank[b.action] ?? 9));
-    document.getElementById("us-share-cards").innerHTML = plan.decisions.filter((d) => d.market === "US").map(renderDecisionCard).join("");
-    document.getElementById("a-share-cards").innerHTML = aShareList.map(renderDecisionCard).join("");
+    document.getElementById("us-share-cards").innerHTML = plan.decisions.filter((d) => d.market === "US").map((d) => renderDecisionCard(d, plan.closed_reason)).join("");
+    document.getElementById("a-share-cards").innerHTML = aShareList.map((d) => renderDecisionCard(d, plan.closed_reason)).join("");
     document.getElementById("cjdl-panel").innerHTML = renderCjdlPanel(plan.decisions.find((d) => d.key === "a_cjdl"));
   }
 
@@ -673,7 +674,7 @@
   radarTimer = setInterval(() => {
     const autoOn = document.getElementById("chk-radar-auto")?.checked;
     if (!vaultData || !autoOn) return;
-    if (activeTabId === "tab-market" || (activeTabId === "tab-today" && lastPlan?.a_market_open_today)) {
+    if (activeTabId === "tab-market" || (activeTabId === "tab-today" && lastPlan?.trading_window_open)) {
       refreshAllLiveData(false);
     }
   }, 30000);
@@ -899,7 +900,8 @@
   });
 
   document.getElementById("btn-apply-today").addEventListener("click", () => {
-    if (!lastPlan || !lastPlan.a_market_open_today) return;
+    const winOpen = lastPlan?.trading_window_open !== undefined ? Boolean(lastPlan.trading_window_open) : Boolean(lastPlan?.a_market_open_today);
+    if (!lastPlan || !winOpen) return;
     const bj = QuantEngine.getBeijingNow();
     if (vaultData.last_applied_date === bj.dateStr) return;
     if (!window.confirm(`确认您已完成今日跟单（买入 ¥${lastPlan.total_buy_today} / 卖出 ¥${lastPlan.total_sell_today}）？\n确认后将同步更新本手机持仓与收益账本。`)) return;

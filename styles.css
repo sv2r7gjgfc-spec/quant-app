@@ -622,6 +622,10 @@ body {
   color: #475569;
   font-weight: 600;
 }
+.card, .chart-card, .summary-card, .kpi-card {
+  min-width: 0;
+  overflow: hidden;
+}
 
 .cjdl-card {
   background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%);
