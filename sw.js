@@ -1,13 +1,13 @@
 // Network-First(HTML) + Stale-While-Revalidate(静态图标/库) Service Worker（实时行情直连国内接口）
-const CACHE_NAME = "quant-pwa-shell-v12";
+const CACHE_NAME = "quant-pwa-shell-v13";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=12",
-  "./live_engine.js?v=12",
-  "./app.js?v=12",
+  "./styles.css?v=13",
+  "./live_engine.js?v=13",
+  "./app.js?v=13",
   "./manifest.webmanifest",
-  "./static/echarts.min.js?v=12",
+  "./static/echarts.min.js?v=13",
   "./static/icon-180.png",
   "./static/icon-192.png",
   "./static/icon-512.png",
@@ -39,7 +39,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 主页面导航采用 Network-First（3.5s 超时回退本地缓存），确保手机端立即获取最新 UI 与 JS
   const isNav = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
   if (isNav) {
     event.respondWith(
@@ -56,13 +55,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 其余同源资源：优先秒返本地缓存并后台静默更新
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(req, { ignoreSearch: false }).then((cached) => {
         const netFetch = fetch(req)
           .then((res) => {
-            if (res && res.status === 200) cache.put(req, res.clone());
+            if (res && res.status === 200) {
+              cache.put(req, res.clone());
+            }
             return res;
           })
           .catch(() => cached);

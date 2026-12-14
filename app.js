@@ -70,17 +70,17 @@
     document.getElementById("live-clock").textContent = bj.timeStr;
     let label = "";
     if (bj.isWeekend) {
-      label = "休市 · 周一 14:50";
+      label = "休市 · 周一 14:40";
     } else {
       const nowSec = bj.hh * 3600 + bj.mm * 60 + bj.ss;
-      const targetSec = 14 * 3600 + 50 * 60;
+      const targetSec = 14 * 3600 + 40 * 60;
       if (nowSec < targetSec) {
         const diff = targetSec - nowSec;
         const h = Math.floor(diff / 3600);
         const m = Math.floor((diff % 3600) / 60);
         const s = diff % 60;
         label = `${h}时${String(m).padStart(2, "0")}分${String(s).padStart(2, "0")}秒`;
-      } else if (bj.hh === 14 && bj.mm >= 50) {
+      } else if (bj.hh === 14 && bj.mm >= 40) {
         label = "⚡ 黄金下单窗口 (15:00前)";
       } else {
         label = "今日已收盘";
@@ -129,14 +129,33 @@
     } catch (_) {}
   }
 
+  function ensureVaultMigrated(v) {
+    if (!v || !v.assets) return v;
+    const defaults = ["a_hongli50", "a_guokai_bond"];
+    for (const k of defaults) {
+      if (!v.assets[k]) {
+        v.assets[k] = { long_amount: 0, long_cost: 0, short_amount: 0, short_cost: 0, realized_profit: 0 };
+      }
+      if (v.initial_holdings_backup?.assets && !v.initial_holdings_backup.assets[k]) {
+        v.initial_holdings_backup.assets[k] = { long_amount: 0, long_cost: 0, short_amount: 0, short_cost: 0, realized_profit: 0 };
+      }
+    }
+    if (!v.cash_pool) {
+      v.cash_pool = { dca_cash_total: 43500, dca_cash_remaining: 43500, cjdl_cash_total: 11500, cjdl_cash_remaining: 11500 };
+    }
+    if (!Array.isArray(v.short_lots)) v.short_lots = [];
+    return v;
+  }
+
   function renderAllFromCurrentState() {
     if (!vaultData || !marketModel) return;
+    ensureVaultMigrated(vaultData);
     const snap = QuantEngine.computeLiveSnapshot(marketModel, lastQuotes, lastMacro, lastNews);
     QuantEngine.recordDailySnapshotInVault(vaultData, marketModel, snap);
     saveVaultLocal();
 
     lastPlan = QuantEngine.computeDailyPlan(vaultData, marketModel, snap);
-    lastReturns = QuantEngine.computeReturnsReport(vaultData, marketModel, snap);
+    lastReturns = QuantEngine.computeReturnsReport(vaultData, marketModel, snap, lastPlan);
     const cjdlExtra = lastPlan.decisions.find((d) => d.key === "a_cjdl")?.cjdl_extra || {};
     lastRadar = QuantEngine.computeMarketRadar(marketModel, vaultData, lastQuotes, lastMacro, cjdlExtra);
 
@@ -185,16 +204,20 @@
   }
 
   function renderDecisionCard(d) {
-    const dayLabel = d.market === "US" ? "美股期指" : "14:50估值";
+    const dayLabel = d.market === "US" ? "综合实时(昨收+期指)" : "盘中实时估值";
+    const mutedCls = d.action === "HOLD" ? "is-muted" : "";
+    const tagHtml = d.intraday_tag ? `<span class="intraday-tag">${escapeHtml(d.intraday_tag)}</span>` : "";
+    const splitHtml = d.split_plan_text ? `<div class="split-plan-bar">${escapeHtml(d.split_plan_text)}</div>` : "";
     return `
-      <div class="d-card action-${d.action}">
+      <div class="d-card action-${d.action} ${mutedCls}">
         <div class="d-top">
           <div>
-            <div class="d-title">${escapeHtml(d.name)}</div>
-            <div class="d-cat">${escapeHtml(d.category)} ｜ 当前 ${fmtMoney(d.cur_amount)}（${d.cur_weight_pct}% → 目标 ${d.opt_weight_pct}%）</div>
+            <div class="d-title">${escapeHtml(d.name)}${tagHtml}</div>
+            <div class="d-cat">${escapeHtml(d.category)} ｜ 当前 ${fmtMoney(d.cur_amount)}（${d.cur_weight_pct}% → 动态目标 ${d.opt_weight_pct}%）</div>
           </div>
           ${getActionBadge(d.action)}
         </div>
+        ${splitHtml}
         <div class="dual-track-box">
           <div class="track-cell">
             <span>【A类 · 15年长期底仓】</span>
@@ -471,9 +494,15 @@
     document.getElementById("fetched-at-tag").textContent = `实时直连：${plan.generated_at}`;
 
     document.getElementById("kpi-total-val").textContent = fmtMoney(plan.total_portfolio_value);
+    const dyn = plan.dynamic_regime || {};
+    const cp = plan.cash_pool || {};
+    document.getElementById("kpi-total-sub").textContent = `动态目标：美${dyn.us_pct ?? 20}% / 红${dyn.a_div_pct ?? 30}% / 固${dyn.a_fixed_pct ?? 50}% ｜ 剩余子弹 ${fmtIntMoney(cp.total_cash_remaining ?? 55000)}`;
     document.getElementById("kpi-total-buy").textContent = fmtIntMoney(plan.total_buy_today);
     document.getElementById("kpi-buy-split").textContent = `A类底仓 ${fmtIntMoney(plan.total_buy_long)} ｜ C/B类波段 ${fmtIntMoney(plan.total_buy_short)}`;
     document.getElementById("kpi-total-sell").textContent = fmtIntMoney(plan.total_sell_today);
+
+    const dynBannerEl = document.getElementById("dyn-regime-banner");
+    if (dynBannerEl) dynBannerEl.textContent = "🧭 " + (dyn.summary_text || "正在按8核动态呼吸中枢测算...");
 
     const bjToday = QuantEngine.getBeijingNow().dateStr;
     const alreadyApplied = vaultData.last_applied_date === bjToday;
@@ -502,7 +531,8 @@
     const bm = plan.benchmarks || {};
     const bmItems = [
       ["沪深300", bm.sh000300],
-      ["十年国债ETF", bm.sh511010],
+      ["红利低波50", bm.sh515450],
+      ["十年国债ETF", bm.sh511260 || bm.sh511010],
       ["标普期货(ES)", bm.hf_ES],
       ["纳指期货(NQ)", bm.hf_NQ],
       ["美元/人民币", plan.usdcny ? { pct: plan.usdcny.pct, price: plan.usdcny.price } : null],
@@ -516,9 +546,13 @@
       .join("");
 
     renderNewsList();
-    document.getElementById("cjdl-panel").innerHTML = renderCjdlPanel(plan.decisions.find((d) => d.key === "a_cjdl"));
-    document.getElementById("a-share-cards").innerHTML = plan.decisions.filter((d) => d.market === "A" && d.key !== "a_cjdl").map(renderDecisionCard).join("");
+    const actRank = { BUY: 0, SELL: 0, HOLD_WAIT: 1, HOLD: 2, MARKET_CLOSED: 3 };
+    const aShareList = plan.decisions
+      .filter((d) => d.market === "A" && d.key !== "a_cjdl")
+      .sort((a, b) => (actRank[a.action] ?? 9) - (actRank[b.action] ?? 9));
     document.getElementById("us-share-cards").innerHTML = plan.decisions.filter((d) => d.market === "US").map(renderDecisionCard).join("");
+    document.getElementById("a-share-cards").innerHTML = aShareList.map(renderDecisionCard).join("");
+    document.getElementById("cjdl-panel").innerHTML = renderCjdlPanel(plan.decisions.find((d) => d.key === "a_cjdl"));
   }
 
   /* ==================== TAB 2: 市场风向标 ==================== */
@@ -637,7 +671,9 @@
 
   if (radarTimer) clearInterval(radarTimer);
   radarTimer = setInterval(() => {
-    if (activeTabId === "tab-market" && document.getElementById("chk-radar-auto").checked && vaultData) {
+    const autoOn = document.getElementById("chk-radar-auto")?.checked;
+    if (!vaultData || !autoOn) return;
+    if (activeTabId === "tab-market" || (activeTabId === "tab-today" && lastPlan?.a_market_open_today)) {
       refreshAllLiveData(false);
     }
   }, 30000);
@@ -868,21 +904,34 @@
     if (!window.confirm(`确认您已完成今日跟单（买入 ¥${lastPlan.total_buy_today} / 卖出 ¥${lastPlan.total_sell_today}）？\n确认后将同步更新本手机持仓与收益账本。`)) return;
 
     const backupAssets = JSON.parse(JSON.stringify(vaultData.assets));
+    const backupCashPool = JSON.parse(JSON.stringify(vaultData.cash_pool || { dca_cash_total: 43500, dca_cash_remaining: 43500, cjdl_cash_total: 11500, cjdl_cash_remaining: 11500 }));
+    const backupShortLots = JSON.parse(JSON.stringify(vaultData.short_lots || []));
+    if (!vaultData.cash_pool) vaultData.cash_pool = { ...backupCashPool };
+    if (!Array.isArray(vaultData.short_lots)) vaultData.short_lots = [];
+
     const addedIds = [];
     const txs = vaultData.profit_history?.transactions || [];
     for (const d of lastPlan.decisions) {
       const cfg = vaultData.assets[d.key];
       if (d.action === "BUY" && d.buy_amount > 0) {
+        const bTot = Number((d.buy_long_amount + d.buy_short_amount).toFixed(2));
+        if (d.key === "a_cjdl") {
+          vaultData.cash_pool.cjdl_cash_remaining = Math.max(0, Number((vaultData.cash_pool.cjdl_cash_remaining - bTot).toFixed(2)));
+        } else {
+          vaultData.cash_pool.dca_cash_remaining = Math.max(0, Number((vaultData.cash_pool.dca_cash_remaining - bTot).toFixed(2)));
+        }
         if (d.buy_long_amount > 0) {
           cfg.long_amount = Number((cfg.long_amount + d.buy_long_amount).toFixed(2));
           cfg.long_cost = Number((cfg.long_cost + d.buy_long_amount).toFixed(2));
           const id = `tx-${Date.now()}-${d.key}-L`;
           addedIds.push(id);
-          txs.push({ id, date: bj.dateStr, time: bj.timeStr, asset_key: d.key, asset_name: d.name, share_class: "A类底仓", action: "BUY", amount: d.buy_long_amount, cost_delta: d.buy_long_amount, note: d.long_action_text });
+          txs.push({ id, date: bj.dateStr, time: bj.timeStr, asset_key: d.key, asset_name: d.name, share_class: "A类底仓", action: "BUY", amount: d.buy_long_amount, cost_delta: d.buy_long_amount, note: d.split_plan_text || d.long_action_text });
         }
         if (d.buy_short_amount > 0) {
           cfg.short_amount = Number((cfg.short_amount + d.buy_short_amount).toFixed(2));
           cfg.short_cost = Number((cfg.short_cost + d.buy_short_amount).toFixed(2));
+          const freeDays = Number(marketModel.assets_meta?.[d.key]?.fee_rules?.short_redeem_free_days ?? 7);
+          vaultData.short_lots.push({ date: bj.dateStr, asset_key: d.key, amount: d.buy_short_amount, free_days: freeDays });
           const id = `tx-${Date.now()}-${d.key}-S`;
           addedIds.push(id);
           txs.push({ id, date: bj.dateStr, time: bj.timeStr, asset_key: d.key, asset_name: d.name, share_class: "C/B类波段", action: "BUY", amount: d.buy_short_amount, cost_delta: d.buy_short_amount, note: d.short_action_text });
@@ -898,12 +947,13 @@
         }
         vaultData.assets.a_yifangda_bond.short_amount = Number((vaultData.assets.a_yifangda_bond.short_amount + sellAmt).toFixed(2));
         vaultData.assets.a_yifangda_bond.short_cost = Number((vaultData.assets.a_yifangda_bond.short_cost + sellAmt).toFixed(2));
+        vaultData.short_lots.push({ date: bj.dateStr, asset_key: "a_yifangda_bond", amount: sellAmt, free_days: 30 });
         const id = `tx-${Date.now()}-${d.key}-SELL`;
         addedIds.push(id);
         txs.push({ id, date: bj.dateStr, time: bj.timeStr, asset_key: d.key, asset_name: d.name, share_class: "C/B类止盈", action: "SELL", amount: sellAmt, cost_delta: -sellAmt, note: "高点止盈转入易方达债B备用" });
       }
     }
-    vaultData.pre_apply_backup = { assets: backupAssets, tx_ids: addedIds };
+    vaultData.pre_apply_backup = { assets: backupAssets, cash_pool: backupCashPool, short_lots: backupShortLots, tx_ids: addedIds };
     vaultData.last_applied_date = bj.dateStr;
     renderAllFromCurrentState();
     showToast("已同步记入手机持仓与收益账本！");
@@ -912,6 +962,8 @@
   document.getElementById("btn-undo-apply").addEventListener("click", () => {
     if (!vaultData.pre_apply_backup || !window.confirm("确认撤销最近一次跟单记账吗？")) return;
     vaultData.assets = vaultData.pre_apply_backup.assets;
+    if (vaultData.pre_apply_backup.cash_pool) vaultData.cash_pool = vaultData.pre_apply_backup.cash_pool;
+    if (vaultData.pre_apply_backup.short_lots) vaultData.short_lots = vaultData.pre_apply_backup.short_lots;
     const ids = new Set(vaultData.pre_apply_backup.tx_ids || []);
     if (vaultData.profit_history?.transactions) {
       vaultData.profit_history.transactions = vaultData.profit_history.transactions.filter((t) => !ids.has(t.id));
@@ -926,7 +978,9 @@
     const baseStr = localStorage.getItem(LS_BASELINE_KEY);
     if (!baseStr) return showToast("未找到初始基线");
     if (!window.confirm("确认恢复为初始截图持仓（市值 ¥82,702.43 / 本金 ¥80,411.52）吗？")) return;
-    vaultData = JSON.parse(baseStr);
+    vaultData = ensureVaultMigrated(JSON.parse(baseStr));
+    vaultData.cash_pool = { dca_cash_total: 43500, dca_cash_remaining: 43500, cjdl_cash_total: 11500, cjdl_cash_remaining: 11500 };
+    vaultData.short_lots = [];
     saveVaultLocal();
     renderAllFromCurrentState();
     showToast("已恢复为初始截图持仓基线！");
@@ -948,7 +1002,7 @@
     try {
       const parsed = JSON.parse(raw);
       if (!parsed.assets || !parsed.assets.a_jinxin) throw new Error("格式无效");
-      vaultData = parsed;
+      vaultData = ensureVaultMigrated(parsed);
       saveVaultLocal();
       renderAllFromCurrentState();
       showToast("账本备份导入成功！");
@@ -1013,7 +1067,7 @@
         try {
           const parsed = JSON.parse(savedStr);
           if (parsed && parsed.assets && parsed.assets.a_jinxin) {
-            vaultData = parsed;
+            vaultData = ensureVaultMigrated(parsed);
             if (!localStorage.getItem(LS_BASELINE_KEY)) {
               localStorage.setItem(LS_BASELINE_KEY, savedStr);
             }

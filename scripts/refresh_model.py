@@ -102,17 +102,23 @@ def _rsi(s: pd.Series, w: int = 14) -> pd.Series:
 
 def main():
     model = json.loads(MODEL_PATH.read_text(encoding="utf-8"))
+    pz_008163 = _fetch_pz("008163")
+    pz_100032 = _fetch_pz("100032")
     pz_002849 = _fetch_pz("002849")
+    pz_003376 = _fetch_pz("003376")
     pz_001122 = _fetch_pz("001122")
     pz_110017 = _fetch_pz("110017")
     s_cjdl = _fetch_kline("sh600900")
+    s_hl = _splice(pz_100032["series"], pz_008163["series"])
     s_ndx = _splice(_fetch_pz("160213")["series"], _fetch_pz("016452")["series"])
     s_sp = _splice(_fetch_pz("050025")["series"], _fetch_pz("017641")["series"])
     series_map = {
+        "a_hongli50": s_hl,
         "a_jinxin": pz_002849["series"],
+        "a_cjdl": s_cjdl,
+        "a_guokai_bond": pz_003376["series"],
         "a_penghua": pz_001122["series"],
         "a_yifangda_bond": pz_110017["series"],
-        "a_cjdl": s_cjdl,
         "us_sp500": s_sp,
         "us_ndx100": s_ndx,
     }
@@ -162,7 +168,9 @@ def main():
             am["deep_buy_trigger_price"] = round(min(bt * 0.94, dps / 0.0375), 2)
             am["sell_trigger_price"] = round(max(ma250_v * 1.18, dps / 0.0285), 2)
 
+    model["funds_meta"]["a_hongli50"] = {"eq_ratio": pz_008163["eq_ratio"] or 0.94, "bond_ratio": pz_008163["bond_ratio"], "top10": _fetch_top10("008163")}
     model["funds_meta"]["a_jinxin"] = {"eq_ratio": pz_002849["eq_ratio"], "bond_ratio": pz_002849["bond_ratio"], "top10": _fetch_top10("002849")}
+    model["funds_meta"]["a_guokai_bond"] = {"eq_ratio": 0.0, "bond_ratio": pz_003376["bond_ratio"] or 0.95, "top10": []}
     model["funds_meta"]["a_penghua"] = {"eq_ratio": pz_001122["eq_ratio"], "bond_ratio": pz_001122["bond_ratio"], "top10": _fetch_top10("001122")}
     model["funds_meta"]["a_yifangda_bond"] = {"eq_ratio": pz_110017["eq_ratio"], "bond_ratio": pz_110017["bond_ratio"], "top10": _fetch_top10("110017")}
     model["updated_at"] = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")

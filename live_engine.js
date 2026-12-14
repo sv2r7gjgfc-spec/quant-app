@@ -2,10 +2,13 @@
   "use strict";
 
   const SECTOR_META = [
-    { key: "us_equity", name: "🇺🇸 美股成长双核", target_pct: 38.0, keys: ["us_sp500", "us_ndx100"] },
-    { key: "a_dividend", name: "🇨🇳 A股红利现金牛", target_pct: 30.0, keys: ["a_jinxin", "a_cjdl"] },
-    { key: "a_fixed", name: "🛡️ A股固收防弹衣", target_pct: 32.0, keys: ["a_yifangda_bond", "a_penghua"] },
+    { key: "us_equity", name: "🇺🇸 美股成长双核", target_pct: 20.0, keys: ["us_sp500", "us_ndx100"] },
+    { key: "a_dividend", name: "🇨🇳 A股红利现金牛", target_pct: 30.0, keys: ["a_hongli50", "a_jinxin", "a_cjdl"] },
+    { key: "a_fixed", name: "🛡️ A股固收防弹衣", target_pct: 50.0, keys: ["a_guokai_bond", "a_penghua", "a_yifangda_bond"] },
   ];
+  const EQUITY_KEYS = ["a_hongli50", "a_jinxin", "a_cjdl", "us_sp500", "us_ndx100"];
+  const BOND_KEYS = ["a_guokai_bond", "a_penghua", "a_yifangda_bond"];
+  const A_FUND_KEYS = ["a_hongli50", "a_jinxin", "a_guokai_bond", "a_penghua", "a_yifangda_bond"];
 
   function getBeijingNow() {
     const d = new Date(Date.now() + 8 * 3600 * 1000);
@@ -417,8 +420,11 @@
   function computeLiveSnapshot(model, quotes, macro, newsList) {
     const bj = getBeijingNow();
     const hs300 = quotes["sh000300"] || { price: 0, pct: 0, time: "" };
+    const etf515450 = quotes["sh515450"] || { price: 0, pct: 0 };
+    const etf511260 = quotes["sh511260"] || { price: 0, pct: 0 };
     const bondEtf = quotes["sh511010"] || { price: 0, pct: 0 };
     const hs300Pct = Number(hs300.pct || 0);
+    const bond10yPct = Number(etf511260.pct || 0);
     const bondEtfPct = Number(bondEtf.pct || 0);
 
     const fundsMeta = model.funds_meta || {};
@@ -447,21 +453,37 @@
       return { est_pct: Number(estPct.toFixed(2)) };
     }
 
+    const hl50Live = estFund("a_hongli50");
+    if (Number(etf515450.price || 0) > 0) {
+      hl50Live.est_pct = Number((Number(etf515450.pct || 0) * 0.95).toFixed(2));
+    }
+    const gkAnchor = Number(etf511260.price || 0) > 0 ? bond10yPct : bondEtfPct;
+    const gkBdR = Math.min(1.0, Math.max(0.88, Number(fundsMeta.a_guokai_bond?.bond_ratio || 0.95)));
+    const gkLive = { est_pct: Number((gkAnchor * gkBdR).toFixed(2)) };
+
     const shTs = String(hs300.time || "");
     const shDateStr = shTs.length >= 8 ? `${shTs.slice(0, 4)}-${shTs.slice(4, 6)}-${shTs.slice(6, 8)}` : "";
     const aMarketOpenToday = !bj.isWeekend && shDateStr === bj.dateStr;
 
+    const usHolMap = model.us_holidays || {};
+    const usHolidayReason = bj.isWeekend ? "周末休市" : String(usHolMap[bj.dateStr] || "");
+    const usOpenTonight = !bj.isWeekend && !usHolidayReason;
+
     let calendarStatus = "";
     if (bj.isWeekend) {
-      calendarStatus = "今日周末休市 · 不做隔日预判，待交易日 14:50 现场决策";
+      calendarStatus = "今日周末休市 · 不做隔日预判，待交易日 14:40 现场决策";
     } else if (shDateStr !== bj.dateStr) {
       calendarStatus = `今日非A股开盘时段（最新交易日 ${shDateStr || model.history_end || "--"}）`;
+    } else if (!usOpenTonight) {
+      calendarStatus = `中国交易日实时运行中（${bj.dateStr}｜🇺🇸今晚${usHolidayReason}休市）`;
     } else {
-      calendarStatus = `中国交易日实时运行中（${bj.dateStr}）`;
+      calendarStatus = `中国交易日实时运行中（${bj.dateStr} · 14:40决策窗口）`;
     }
 
     const nqFut = macro["hf_NQ"] || { price: 0, pct: quotes["sh513100"]?.pct || 0 };
     const esFut = macro["hf_ES"] || { price: 0, pct: quotes["sh513500"]?.pct || 0 };
+    const usInxQ = quotes["us.INX"] || quotes["usINX"] || { price: 0, pct: 0 };
+    const usNdxQ = quotes["us.IXIC"] || quotes["usNDX"] || { price: 0, pct: 0 };
     const usdcny = quotes["whUSDCNY"] || { price: macro["fx_susdcnh"]?.price || 7.0, pct: macro["fx_susdcnh"]?.pct || 0 };
     const cjdlQ = quotes["sh600900"] || {};
 
@@ -470,22 +492,28 @@
       a_quote_date: shDateStr,
       is_weekend: bj.isWeekend,
       a_market_open_today: aMarketOpenToday,
+      us_market_open_tonight: usOpenTonight,
+      us_holiday_reason: usHolidayReason,
       calendar_status: calendarStatus,
       usdcny,
       us_futures: { hf_NQ: nqFut, hf_ES: esFut },
       today_news: newsList || [],
       benchmarks: {
         sh000300: hs300,
+        sh515450: etf515450,
+        sh511260: etf511260,
         sh511010: bondEtf,
-        usINX: quotes["us.INX"] || quotes["usINX"] || { price: 0, pct: 0 },
-        usNDX: quotes["us.IXIC"] || quotes["usNDX"] || { price: 0, pct: 0 },
+        usINX: usInxQ,
+        usNDX: usNdxQ,
         hf_NQ: nqFut,
         hf_ES: esFut,
         sh513100: quotes["sh513100"] || { price: 0, pct: 0 },
         sh513500: quotes["sh513500"] || { price: 0, pct: 0 },
       },
       assets_live: {
+        a_hongli50: hl50Live,
         a_jinxin: estFund("a_jinxin"),
+        a_guokai_bond: gkLive,
         a_penghua: estFund("a_penghua"),
         a_yifangda_bond: estFund("a_yifangda_bond"),
         a_cjdl: {
@@ -493,8 +521,16 @@
           prev_close: Number(cjdlQ.prev_close || 0),
           est_pct: Number(cjdlQ.pct || 0),
         },
-        us_sp500: { est_pct: Number(Number(esFut.pct || 0).toFixed(2)), futures_pct: Number(esFut.pct || 0) },
-        us_ndx100: { est_pct: Number(Number(nqFut.pct || 0).toFixed(2)), futures_pct: Number(nqFut.pct || 0) },
+        us_sp500: {
+          prev_close_pct: Number(usInxQ.pct || 0),
+          futures_pct: Number(esFut.pct || 0),
+          est_pct: Number(Number(esFut.pct || 0).toFixed(2)),
+        },
+        us_ndx100: {
+          prev_close_pct: Number(usNdxQ.pct || 0),
+          futures_pct: Number(nqFut.pct || 0),
+          est_pct: Number(Number(nqFut.pct || 0).toFixed(2)),
+        },
       },
     };
   }
@@ -511,12 +547,240 @@
     return Math.round(v / 10.0) * 10.0;
   }
 
+  function _clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function analyzeNewsMacroPulse(todayNews) {
+    const items = (todayNews || []).slice(0, 80);
+    const posKws = ["降息", "降准", "宽松", "刺激", "财政发力", "超预期", "回购", "分红", "增持", "净流入", "利好", "高股息", "创历史新高"];
+    const negKws = ["加息", "鹰派", "关税", "贸易战", "制裁", "暴跌", "熔断", "衰退", "通胀反弹", "违约", "地缘冲突", "避险", "跌停", "下调评级"];
+    let posHits = 0, negHits = 0;
+    const matched = [];
+    for (const it of items) {
+      const txt = String(it.full_text || it.text || "");
+      if (!txt) continue;
+      const w = it.is_focus ? 1.5 : 1.0;
+      for (const kw of posKws) {
+        if (txt.includes(kw)) {
+          posHits += w;
+          if (!matched.includes(kw) && matched.length < 4) matched.push(kw);
+        }
+      }
+      for (const kw of negKws) {
+        if (txt.includes(kw)) {
+          negHits += w;
+          if (!matched.includes(kw) && matched.length < 4) matched.push(kw);
+        }
+      }
+    }
+    const tot = posHits + negHits;
+    const raw = tot > 0 ? (posHits - negHits) / Math.max(6.0, tot) : 0.0;
+    const score = Number(_clamp(raw, -1.0, 1.0).toFixed(3));
+    const label = score >= 0.18 ? "偏暖宽松" : score <= -0.18 ? "避险升温" : "中性均衡";
+    return { score, label, keywords: matched.slice(0, 3), pos_hits: posHits, neg_hits: negHits };
+  }
+
+  function computeDynamicTargetWeights(model, indLatest, usdcnyPrice, newsPulse) {
+    const order = model.asset_order || Object.keys(model.assets_meta);
+    const metaAssets = model.assets_meta || {};
+    const dyn = {};
+    for (const k of order) dyn[k] = Number(metaAssets[k]?.target_total || 0);
+
+    const eqVals = [];
+    for (const k of EQUITY_KEYS) {
+      if (!(k in dyn)) continue;
+      const il = indLatest[k] || {};
+      const vp = Number(il.val_pct ?? 50);
+      const dd60 = Number(il.dd60 ?? 0);
+      eqVals.push(vp);
+      let delta = 0;
+      if (vp < 25) delta = dd60 <= -10 ? 0.030 : 0.024;
+      else if (vp < 40) delta = 0.012;
+      else if (vp > 82) delta = -0.028;
+      else if (vp > 70) delta = -0.016;
+      if (k === "us_sp500" || k === "us_ndx100") {
+        if (usdcnyPrice < 7.05) delta += 0.008;
+        else if (usdcnyPrice > 7.25) delta -= 0.010;
+      }
+      dyn[k] = Math.max(0.04, dyn[k] + delta);
+    }
+
+    const avgEqVal = eqVals.length ? eqVals.reduce((a, b) => a + b, 0) / eqVals.length : 50;
+    const nScore = Number(newsPulse.score || 0);
+    let macroEqShift = 0;
+    let macroMode = `快讯${newsPulse.label || "中性均衡"}`;
+    if (nScore <= -0.2 && avgEqVal < 35) {
+      macroEqShift = 0.018;
+      macroMode = "恐慌低估逆向加配";
+    } else {
+      macroEqShift = _clamp(nScore * 0.022, -0.022, 0.022);
+    }
+    const perEqShift = macroEqShift / EQUITY_KEYS.length;
+    for (const k of EQUITY_KEYS) {
+      if (k in dyn) dyn[k] = Math.max(0.04, dyn[k] + perEqShift);
+    }
+
+    let eqSum = EQUITY_KEYS.reduce((s, k) => s + (dyn[k] || 0), 0);
+    const clampedEqSum = _clamp(eqSum, 0.35, 0.65);
+    if (eqSum > 1e-6) {
+      const scEq = clampedEqSum / eqSum;
+      for (const k of EQUITY_KEYS) {
+        if (k in dyn) dyn[k] = Math.max(0.035, dyn[k] * scEq);
+      }
+    }
+    eqSum = EQUITY_KEYS.reduce((s, k) => s + (dyn[k] || 0), 0);
+
+    const bondTargetSum = Math.max(0.35, 1.0 - eqSum);
+    const gkVp = Number(indLatest.a_guokai_bond?.val_pct ?? 50);
+    const baseBondSum = BOND_KEYS.reduce((s, k) => s + Number(metaAssets[k]?.target_total || 0), 0) || 0.5;
+    for (const k of BOND_KEYS) {
+      dyn[k] = (Number(metaAssets[k]?.target_total || 0) / baseBondSum) * bondTargetSum;
+    }
+    if (gkVp > 82) {
+      const sh = Math.min(0.045, dyn.a_guokai_bond * 0.20);
+      dyn.a_guokai_bond -= sh;
+      dyn.a_penghua += sh * 0.55;
+      dyn.a_yifangda_bond += sh * 0.45;
+    } else if (gkVp < 35) {
+      const sh = Math.min(0.035, dyn.a_penghua * 0.25);
+      dyn.a_guokai_bond += sh;
+      dyn.a_penghua -= sh * 0.60;
+      dyn.a_yifangda_bond -= sh * 0.40;
+    }
+
+    const tot = order.reduce((s, k) => s + (dyn[k] || 0), 0) || 1.0;
+    const weights = {};
+    let wSum = 0;
+    for (const k of order) {
+      weights[k] = Number((dyn[k] / tot).toFixed(4));
+      wSum += weights[k];
+    }
+    const diff = Number((1.0 - wSum).toFixed(4));
+    if (Math.abs(diff) > 0) {
+      const maxK = order.reduce((a, b) => (weights[a] >= weights[b] ? a : b));
+      weights[maxK] = Number((weights[maxK] + diff).toFixed(4));
+    }
+
+    const sub_weights = {};
+    for (const k of order) {
+      const bt = Number(metaAssets[k]?.target_total || 0);
+      const longShare = bt > 0 ? Number(metaAssets[k]?.target_long || 0) / bt : 1.0;
+      const wTot = weights[k];
+      const wLong = Number((wTot * longShare).toFixed(4));
+      sub_weights[k] = { total: wTot, long: wLong, short: Number(Math.max(0, wTot - wLong).toFixed(4)) };
+    }
+
+    const usPct = Number((((weights.us_sp500 || 0) + (weights.us_ndx100 || 0)) * 100).toFixed(1));
+    const aDivPct = Number((((weights.a_hongli50 || 0) + (weights.a_jinxin || 0) + (weights.a_cjdl || 0)) * 100).toFixed(1));
+    const aFixedPct = Number((((weights.a_guokai_bond || 0) + (weights.a_penghua || 0) + (weights.a_yifangda_bond || 0)) * 100).toFixed(1));
+    const eqPct = Number((usPct + aDivPct).toFixed(1));
+    const eqShift = Number((eqPct - 50.0).toFixed(1));
+    const kwStr = newsPulse.keywords?.length ? newsPulse.keywords.join(" / ") : "常态均衡";
+    const shiftTxt = eqShift >= 1.5 ? `偏进攻 +${eqShift}%` : eqShift <= -1.5 ? `偏防御 ${eqShift}%` : "围绕50/50均衡呼吸";
+
+    return {
+      weights,
+      sub_weights,
+      regime: {
+        us_pct: usPct,
+        a_div_pct: aDivPct,
+        a_fixed_pct: aFixedPct,
+        eq_pct: eqPct,
+        bond_pct: aFixedPct,
+        eq_shift_vs_50: eqShift,
+        news_label: newsPulse.label || "中性均衡",
+        news_score: newsPulse.score || 0,
+        news_keywords: newsPulse.keywords || [],
+        bond_temp_pct: Number(gkVp.toFixed(1)),
+        summary_text: `今日动态目标：美股 ${usPct}% ＋ A股红利 ${aDivPct}% ＋ 固收 ${aFixedPct}%（股债 ${eqPct}/${aFixedPct}，较中枢${shiftTxt}｜${macroMode}：${kwStr}）`,
+      },
+    };
+  }
+
+  function _calcFreeShortAmounts(vault, model, todayStr) {
+    const order = model.asset_order || Object.keys(model.assets_meta);
+    const metaAssets = model.assets_meta || {};
+    const vAssets = vault.assets || {};
+    const lots = vault.short_lots || [];
+    const todayMs = Date.parse(todayStr + "T00:00:00Z");
+    const locked = {};
+    for (const lot of lots) {
+      const k = lot.asset_key;
+      const amt = Number(lot.amount || 0);
+      if (!k || amt <= 0) continue;
+      const freeDays = Number(lot.free_days ?? metaAssets[k]?.fee_rules?.short_redeem_free_days ?? 7);
+      const lotMs = Date.parse(String(lot.date || todayStr).slice(0, 10) + "T00:00:00Z");
+      if (!isNaN(todayMs) && !isNaN(lotMs) && (todayMs - lotMs) / 86400000 < freeDays) {
+        locked[k] = (locked[k] || 0) + amt;
+      }
+    }
+    const out = {};
+    for (const k of order) {
+      const sa = Number(vAssets[k]?.short_amount || 0);
+      out[k] = Number(Math.max(0, sa - (locked[k] || 0)).toFixed(2));
+    }
+    return out;
+  }
+
+  function _splitAFundLongShort(totalAmt, m) {
+    if (totalAmt < 10) return [0, 0];
+    if (totalAmt < 60 || Number(m.short_gap_pct || 0) <= 0) return [totalAmt, 0];
+    const bShort = _roundStep10(totalAmt * 0.30);
+    if (bShort < 20) return [totalAmt, 0];
+    return [Math.max(0, totalAmt - bShort), bShort];
+  }
+
   function computeDailyPlan(vault, model, snap) {
     const order = model.asset_order || Object.keys(model.assets_meta);
     const metaAssets = model.assets_meta || {};
     const vAssets = vault.assets || {};
     const liveAssets = snap.assets_live || {};
     const usdcnyPrice = Number(snap.usdcny?.price || 7.0);
+    const cashPool = vault.cash_pool || { dca_cash_remaining: 43500, cjdl_cash_remaining: 11500 };
+    const dcaCashRem = Number(cashPool.dca_cash_remaining ?? 43500);
+    const cjdlCashRem = Number(cashPool.cjdl_cash_remaining ?? 11500);
+
+    // 1. 盘中实时投影指标 + 动态呼吸目标配比
+    const isOpen = Boolean(snap.a_market_open_today);
+    const indLatest = {};
+    for (const k of order) {
+      const ma = metaAssets[k] || {};
+      const liveInfo = liveAssets[k] || {};
+      let effPct = Number(liveInfo.est_pct || 0);
+      if (k === "us_sp500" || k === "us_ndx100") {
+        const fp = Number(liveInfo.futures_pct ?? effPct);
+        const pp = Number(liveInfo.prev_close_pct ?? 0);
+        effPct = Number((0.55 * fp + 0.45 * pp).toFixed(2));
+      }
+      const lastPx = Number(ma.last_price || 1);
+      const projPx = isOpen && lastPx > 0 ? lastPx * (1.0 + effPct / 100.0) : lastPx;
+      const ma20 = Number(ma.ma20 || projPx);
+      const high20 = Math.max(Number(ma.high20 || projPx), projPx);
+      const high60 = Math.max(Number(ma.high60 || projPx), projPx);
+      const high250 = Math.max(Number(ma.high250 || projPx), projPx);
+      const valShift = isOpen ? _clamp(effPct * 1.8, -10, 10) : 0;
+      const valPct = Number(_clamp(Number(ma.val_pct ?? 50) + valShift, 0, 100).toFixed(1));
+      indLatest[k] = {
+        eff_pct: effPct,
+        proj_px: projPx,
+        val_pct: valPct,
+        val_max15: Math.max(Number(ma.val_pct_max15 ?? valPct), valPct),
+        rsi14: Number(_clamp(Number(ma.rsi14 ?? 50) + (isOpen ? effPct * 2.2 : 0), 5, 95).toFixed(1)),
+        rsi_max15: Number(ma.rsi_max15 ?? 50),
+        dd20: Number(((projPx / high20 - 1.0) * 100.0).toFixed(2)),
+        dd60: Number(((projPx / high60 - 1.0) * 100.0).toFixed(2)),
+        dd250: Number(((projPx / high250 - 1.0) * 100.0).toFixed(2)),
+        vol14_pct: Number(ma.vol14_pct ?? 1.0),
+        below_ma20: projPx < ma20,
+      };
+    }
+
+    const newsPulse = analyzeNewsMacroPulse(snap.today_news);
+    const dynPack = computeDynamicTargetWeights(model, indLatest, usdcnyPrice, newsPulse);
+    const dynWeights = dynPack.weights;
+    const dynSubWeights = dynPack.sub_weights;
+    const dynamicRegime = dynPack.regime;
 
     let totalValue = 0;
     for (const k of order) {
@@ -524,58 +788,65 @@
       totalValue += Number(va.long_amount || 0) + Number(va.short_amount || 0);
     }
     const safeTotal = Math.max(totalValue, 1.0);
+    const bjToday = getBeijingNow().dateStr;
+    const freeShortMap = _calcFreeShortAmounts(vault, model, bjToday);
 
     const assetMetrics = {};
     for (const k of order) {
       const ma = metaAssets[k] || {};
       const va = vAssets[k] || {};
-      const liveInfo = liveAssets[k] || {};
+      const il = indLatest[k];
 
       const longAmt = Number(va.long_amount || 0);
       const shortAmt = Number(va.short_amount || 0);
       const curVal = longAmt + shortAmt;
       const curW = curVal / safeTotal;
-      const optW = Number(ma.target_total || 0);
-      const longOptW = Number(ma.target_long || 0);
-      const shortOptW = Number(ma.target_short || 0);
+      const optW = Number(dynWeights[k] || 0);
+      const longOptW = Number(dynSubWeights[k]?.long || 0);
+      const shortOptW = Number(dynSubWeights[k]?.short || 0);
       const longGapPct = Number(((longOptW - longAmt / safeTotal) * 100.0).toFixed(2));
       const shortGapPct = Number(((shortOptW - shortAmt / safeTotal) * 100.0).toFixed(2));
 
-      let dayPct = Number(liveInfo.est_pct || 0);
-      if (k === "us_sp500") dayPct = Number(snap.us_futures?.hf_ES?.pct ?? dayPct);
-      if (k === "us_ndx100") dayPct = Number(snap.us_futures?.hf_NQ?.pct ?? dayPct);
-
-      const valPct = Number(ma.val_pct ?? 50);
-      const valMax15 = Number(ma.val_pct_max15 ?? valPct);
-      const rsi14 = Number(ma.rsi14 ?? 50);
-      const rsiMax15 = Number(ma.rsi_max15 ?? rsi14);
-      const dd20 = Number(ma.dd20 ?? 0);
-      const dd60 = Number(ma.dd60 ?? 0);
-      const dd250 = Number(ma.dd250 ?? 0);
-      const vol14Pct = Number(ma.vol14_pct ?? 1.0);
-      const belowMa20 = Boolean(ma.below_ma20);
+      const dayPct = il.eff_pct;
+      const valPct = il.val_pct;
+      const valMax15 = il.val_max15;
+      const rsi14 = il.rsi14;
+      const rsiMax15 = il.rsi_max15;
+      const dd20 = il.dd20;
+      const dd60 = il.dd60;
+      const dd250 = il.dd250;
+      const vol14Pct = il.vol14_pct;
+      const belowMa20 = il.below_ma20;
       const lamp = _lampFromPct(valPct);
 
-      const isEquity = k !== "a_penghua" && k !== "a_yifangda_bond";
+      const isEquity = EQUITY_KEYS.includes(k);
       const isBigBubble = valMax15 >= 90 || rsiMax15 >= 78;
       const dropThresh = Math.max(3.0, 2.0 * vol14Pct);
       const isTrendBroken = belowMa20 && dd20 <= -dropThresh;
+      const freeShortAmt = freeShortMap[k] || 0;
 
       let action = "HOLD";
       let sellShortAmt = 0;
       let sellRatioPct = 0;
       const signalReasons = [];
 
-      if (isEquity && k !== "a_cjdl" && shortAmt >= 300 && isBigBubble && isTrendBroken) {
+      if (isEquity && k !== "a_cjdl" && freeShortAmt >= 200 && isBigBubble && isTrendBroken) {
         action = "SELL";
         sellRatioPct = valMax15 >= 95 ? 50.0 : 35.0;
-        sellShortAmt = _roundStep10(shortAmt * (sellRatioPct / 100.0));
-        signalReasons.push(
-          `近15日冲入 ${valMax15}% 大周期泡沫区后跌破20日均线（20日回撤 ${dd20}%），仅卖出免赎回费波段仓 ${sellRatioPct.toFixed(0)}%，A类底仓锁死不动。`
-        );
+        const rawSell = _roundStep10(shortAmt * (sellRatioPct / 100.0));
+        sellShortAmt = Math.min(rawSell, _roundStep10(freeShortAmt));
+        if (sellShortAmt >= 100) {
+          signalReasons.push(
+            `近15日冲入 ${valMax15}% 大周期泡沫区后跌破20日均线（20日回撤 ${dd20}%），仅卖出已满期免赎回费波段仓 ¥${Math.round(sellShortAmt).toLocaleString("zh-CN")}（转入110018债基B蓄水），A类底仓锁死不动。`
+          );
+        } else {
+          action = "HOLD_WAIT";
+          sellShortAmt = 0;
+          signalReasons.push("触发泡沫警戒，但波段仓尚未满免赎回费期，暂持有避开1.5%惩罚手续费。");
+        }
       } else if (isEquity && (valPct >= 76 || rsi14 >= 72)) {
         action = "HOLD_WAIT";
-        signalReasons.push(`阶段估值偏高（${valPct}% 分位 / RSI ${rsi14}），不追高定投、持有待涨防卖飞。`);
+        signalReasons.push(`阶段估值偏高（${valPct}% 分位 / RSI ${rsi14}），停止追高定投、持有待涨防卖飞。`);
       }
 
       let cjdlExtra = null;
@@ -587,12 +858,13 @@
         const sellTrig = Number(ma.sell_trigger_price || 35.09);
         const divYield = livePx > 0 ? Number(((divPs / livePx) * 100.0).toFixed(2)) : 0;
         const gapToBuyPct = buyTrig > 0 ? Number(((livePx / buyTrig - 1.0) * 100.0).toFixed(2)) : 0;
+        const lotCost100 = Number((livePx * 100).toFixed(2));
         let suggestedLots = 0;
         let hitZone = false;
-        if (livePx > 0 && livePx <= deepTrig) {
+        if (livePx > 0 && livePx <= deepTrig && cjdlCashRem >= lotCost100 * 2) {
           suggestedLots = 2;
           hitZone = true;
-        } else if (livePx > 0 && livePx <= buyTrig) {
+        } else if (livePx > 0 && livePx <= buyTrig && cjdlCashRem >= lotCost100) {
           suggestedLots = 1;
           hitZone = true;
         }
@@ -605,9 +877,10 @@
           suggested_lots: suggestedLots,
           suggested_shares: suggestedLots * 100,
           suggested_buy_cost: Number((livePx * suggestedLots * 100).toFixed(2)),
-          lot_cost_100: Number((livePx * 100).toFixed(2)),
+          lot_cost_100: lotCost100,
           div_yield_pct: divYield,
           hit_zone: hitZone,
+          cjdl_cash_remaining: Number(cjdlCashRem.toFixed(2)),
         };
       }
 
@@ -621,6 +894,7 @@
         cur_amount: Number(curVal.toFixed(2)),
         long_amount: Number(longAmt.toFixed(2)),
         short_amount: Number(shortAmt.toFixed(2)),
+        free_short_amount: freeShortAmt,
         cur_weight_pct: Number((curW * 100.0).toFixed(2)),
         opt_weight_pct: Number((optW * 100.0).toFixed(1)),
         long_opt_pct: Number((longOptW * 100.0).toFixed(1)),
@@ -641,11 +915,14 @@
         sell_amount: sellShortAmt,
         sell_ratio_pct: sellRatioPct,
         signal_reasons: signalReasons,
+        intraday_tag: "",
+        split_plan_text: "",
         cjdl_extra: cjdlExtra,
       };
     }
 
-    const isOpen = Boolean(snap.a_market_open_today);
+    const usOpenTonight = snap.us_market_open_tonight !== false;
+    const usHolidayReason = String(snap.us_holiday_reason || "");
     const bm = snap.benchmarks || {};
     const hs300Pct = Number(bm.sh000300?.pct || 0);
     const esFutPct = Number(snap.us_futures?.hf_ES?.pct || 0);
@@ -663,24 +940,35 @@
         sell_ratio_pct: 0,
         long_action_text: "休市 ¥0",
         short_action_text: "休市 ¥0",
-        fee_tip: "非中国交易日，待开盘日 14:50 依据当天实时状况现场决策。",
+        split_plan_text: "非交易日休市 · ¥0",
+        intraday_tag: "⏸️ 今日休市",
+        fee_tip: "非中国交易日，待开盘日 14:40 依据当天实时状况现场决策。",
         signal_reasons: ["今日休市，不做任何隔日预判或买卖指令。"],
       }));
       const ce = assetMetrics["a_cjdl"].cjdl_extra;
       const closedSummary = [
         `⏸️ ${snap.calendar_status}。今日买入 ¥0、卖出 ¥0，不做任何操作。`,
-        `当前 6 核策略有效持仓 ¥${totalValue.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}（交易日新增定投将重点补齐美股 38% 与固收 32%）。`,
-        `长江电力（600900）已预设好云端买点：≤ ¥${ce.buy_trigger_price.toFixed(2)} 买 1 手 / ≤ ¥${ce.deep_buy_trigger_price.toFixed(2)} 买 2 手（当前 ¥${ce.live_price.toFixed(2)}）。`,
+        dynamicRegime.summary_text,
+        `长江电力（600900）云端买点：≤ ¥${ce.buy_trigger_price.toFixed(2)} 买 1 手 / ≤ ¥${ce.deep_buy_trigger_price.toFixed(2)} 买 2 手（当前 ¥${ce.live_price.toFixed(2)}｜狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）。`,
       ];
       return {
         generated_at: snap.fetched_at,
+        window_label: "14:40",
         calendar_status: snap.calendar_status,
         a_market_open_today: false,
+        us_market_open_tonight: usOpenTonight,
+        us_holiday_reason: usHolidayReason,
         total_portfolio_value: Number(totalValue.toFixed(2)),
         total_buy_today: 0,
         total_buy_long: 0,
         total_buy_short: 0,
         total_sell_today: 0,
+        dynamic_regime: dynamicRegime,
+        cash_pool: {
+          dca_cash_remaining: Number(dcaCashRem.toFixed(2)),
+          cjdl_cash_remaining: Number(cjdlCashRem.toFixed(2)),
+          total_cash_remaining: Number((dcaCashRem + cjdlCashRem).toFixed(2)),
+        },
         executive_summary: closedSummary,
         decisions: closedDecisions,
         benchmarks: bm,
@@ -690,11 +978,70 @@
       };
     }
 
+    // 5A. A股 5 只基金智能预算（常温 <= 200；急跌 <= 280）+ 精选前 2 只
+    const hl50Pct = assetMetrics["a_hongli50"]?.day_pct ?? 0;
+    const minAMktPct = Math.min(hs300Pct, hl50Pct);
+    const isADip = minAMktPct <= -1.5;
+    let aCap = isADip ? 280 : 200;
+    let rawABudget = isADip ? 240 + _roundStep10((-minAMktPct - 1.5) * 40) : 160 + _roundStep10(-hs300Pct * 50);
+    if (!isADip && hs300Pct >= 1.2) rawABudget = Math.min(rawABudget, 80);
+    if (dcaCashRem < 5000) aCap = Math.min(aCap, 120);
+    if (dcaCashRem < 100) aCap = 0;
+    const aBudget = _clamp(_roundStep10(rawABudget), 0, aCap);
+
+    const aScores = {};
+    const aSkipReasons = {};
+    const jinxinW = assetMetrics["a_jinxin"]?.cur_weight_pct ?? 0;
+    for (const ak of A_FUND_KEYS) {
+      const m = assetMetrics[ak];
+      if (!m) continue;
+      if (m.action === "SELL" || m.action === "HOLD_WAIT") {
+        aSkipReasons[ak] = m.signal_reasons[0] || "暂不买入";
+        continue;
+      }
+      const dp = m.day_pct;
+      const vp = m.val_pct;
+      const gap = Math.max(0, m.opt_weight_pct - m.cur_weight_pct);
+      if (ak === "a_jinxin" && jinxinW > 35.0) {
+        if (!(dp <= -1.2 && vp < 42.0)) {
+          aSkipReasons[ak] = `当前占比达 ${jinxinW.toFixed(1)}%，优先补齐国开长债/红利50，7.54万底仓锁死不动`;
+          continue;
+        }
+      }
+      const isBond = BOND_KEYS.includes(ak);
+      if ((!isBond && dp >= 0.80) || (isBond && dp >= 0.25)) {
+        aSkipReasons[ak] = `盘中实时上涨 ${dp >= 0 ? "+" : ""}${dp.toFixed(2)}%（性价比走低），今日不追高`;
+        continue;
+      }
+      const sc = isBond
+        ? gap * 1.45 + (-dp) * 55.0 + Math.max(0, 55.0 - vp) * 0.22
+        : gap * 1.40 + (-dp) * 20.0 + Math.max(0, 60.0 - vp) * 0.25;
+      if (sc > 0.5) aScores[ak] = sc;
+      else aSkipReasons[ak] = "今日缺口与折扣有限，优先把预算留给更具性价比的标的";
+    }
+
+    const rankedA = Object.entries(aScores).sort((a, b) => b[1] - a[1]).slice(0, 2);
+    const aAllocMap = {};
+    if (rankedA.length === 1 && aBudget >= 20) {
+      const [k1] = rankedA[0];
+      aAllocMap[k1] = _splitAFundLongShort(aBudget, assetMetrics[k1]);
+    } else if (rankedA.length >= 2 && aBudget >= 20) {
+      const [[k1, s1], [k2, s2]] = rankedA;
+      const r1 = _clamp(s1 / Math.max(s1 + s2, 1e-6), 0.35, 0.65);
+      const amt1 = _clamp(_roundStep10(aBudget * r1), 10, aBudget - 10);
+      const amt2 = Math.max(0, aBudget - amt1);
+      aAllocMap[k1] = _splitAFundLongShort(amt1, assetMetrics[k1]);
+      if (amt2 >= 10) aAllocMap[k2] = _splitAFundLongShort(amt2, assetMetrics[k2]);
+    }
+
+    // 5B. 组装全部 8 核卡片
     const decisions = [];
     let totalBuyLong = 0;
     let totalBuyShort = 0;
     let totalSell = 0;
     let cjdlNote = "";
+    const newsAdj = newsPulse.score >= 0.25 || (newsPulse.score <= -0.2 && dynamicRegime.eq_shift_vs_50 > 0) ? 10 : newsPulse.score <= -0.3 ? -10 : 0;
+    const fxAdj = usdcnyPrice > 7.25 ? -10 : usdcnyPrice < 7.05 ? 10 : 0;
 
     for (const k of order) {
       const m = assetMetrics[k];
@@ -708,15 +1055,15 @@
           buy_short_amount: 0,
           buy_amount: 0,
           long_action_text: "底仓锁死不动（¥0）",
-          short_action_text: `🔴 卖出 ${cfg.short_code} ¥${Math.round(sAmt).toLocaleString("zh-CN")} (-${m.sell_ratio_pct.toFixed(0)}%)`,
-          fee_tip: `仅卖出免赎回费的 ${cfg.short_code} 波段仓，资金转入 110018 债基备用，15年 A 类底仓不动。`,
+          short_action_text: `🔴 卖出 ${cfg.short_code || "C类"} ¥${Math.round(sAmt).toLocaleString("zh-CN")} (-${m.sell_ratio_pct.toFixed(0)}%)`,
+          split_plan_text: `🔴 赎回免手续费波段仓 ¥${Math.round(sAmt).toLocaleString("zh-CN")} → 转入 110018 债基B 蓄水`,
+          intraday_tag: "🔴 泡沫破位止盈",
+          fee_tip: "仅卖出已满期免赎回费波段仓，资金转入 110018 债基B备用，A类底仓不动。",
         });
         continue;
       }
       if (m.action === "HOLD_WAIT") {
-        if (k === "a_cjdl" && m.cjdl_extra) {
-          cjdlNote = `现价 ¥${m.cjdl_extra.live_price.toFixed(2)} 偏热，不追高`;
-        }
+        if (k === "a_cjdl" && m.cjdl_extra) cjdlNote = `现价 ¥${m.cjdl_extra.live_price.toFixed(2)} 偏热，不追高`;
         decisions.push({
           ...m,
           buy_long_amount: 0,
@@ -724,24 +1071,27 @@
           buy_amount: 0,
           long_action_text: "偏热停投（¥0）",
           short_action_text: "持有待涨（¥0）",
+          split_plan_text: "🟡 估值偏热停投（¥0），持有待涨不追高",
+          intraday_tag: "🟡 偏热停投防追高",
           fee_tip: "当前处于偏热区间但未破位，停止追高买入、继续持有防卖飞。",
         });
         continue;
       }
 
-      const { val_pct: valPct, dd60, dd250, rsi14, day_pct: dayPct, long_gap_pct: longGap, short_gap_pct: shortGap } = m;
-      let buyLong = 0;
-      let buyShort = 0;
-      const reasons = [];
-
       if (k === "a_cjdl") {
         const ce = m.cjdl_extra;
+        let buyLong = 0;
         let longTxt = "未到触发价 · 今日 ¥0";
+        let splitTxt = `👀 盯盘等待中（买点 ≤ ¥${ce.buy_trigger_price.toFixed(2)}｜狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")} 待命）`;
+        let intradayTag = `👀 距买点 ${ce.gap_to_buy_pct >= 0 ? "+" : ""}${ce.gap_to_buy_pct.toFixed(2)}%`;
+        const reasons = [];
         if (ce.hit_zone && ce.suggested_lots > 0) {
           buyLong = Math.round(ce.suggested_buy_cost);
           m.action = "BUY";
-          reasons.push(`盘中实时股价 ¥${ce.live_price.toFixed(2)} 跌破触发价 ¥${ce.buy_trigger_price.toFixed(2)}（股息率 ${ce.div_yield_pct}%）`);
+          reasons.push(`盘中实时股价 ¥${ce.live_price.toFixed(2)} 跌破触发价 ¥${ce.buy_trigger_price.toFixed(2)}（动态股息率 ${ce.div_yield_pct}%）`);
           longTxt = `🟢 买入 ${ce.suggested_lots} 手（${ce.suggested_shares}股 ≈ ¥${buyLong.toLocaleString("zh-CN")}）`;
+          splitTxt = `⚡ 证券账户挂单买 ${ce.suggested_lots} 手（${ce.suggested_shares}股 ≈ ¥${buyLong.toLocaleString("zh-CN")}，从狙击池扣除）`;
+          intradayTag = `⚡ 触及买点 (${ce.suggested_lots}手)`;
           cjdlNote = `⚡ 已触达买点，建议买入 ${ce.suggested_lots} 手（约 ¥${buyLong.toLocaleString("zh-CN")}）`;
         } else {
           m.action = "HOLD";
@@ -756,25 +1106,39 @@
           buy_amount: buyLong,
           long_action_text: longTxt,
           short_action_text: "股票无C类",
-          fee_tip: "个股按盘中实时价格挂单买入整手（100股起）。",
+          split_plan_text: splitTxt,
+          intraday_tag: intradayTag,
+          fee_tip: "个股不占每日基金预算，触价买整手（100股起）。",
           signal_reasons: reasons,
         });
         continue;
       }
 
-      if (k === "a_jinxin") {
-        if (valPct < 22 || dd60 <= -10) {
-          buyLong = 100;
-          buyShort = 150;
+      if (A_FUND_KEYS.includes(k)) {
+        const [buyLong, buyShort] = aAllocMap[k] || [0, 0];
+        const buyTot = buyLong + buyShort;
+        const dp = m.day_pct;
+        const reasons = [];
+        let splitTxt, intradayTag, longTxt, shortTxt;
+        if (buyTot > 0) {
           m.action = "BUY";
-          reasons.push(`阶段位置极佳（${valPct}%分位 / 60日回撤 ${dd60}% / 14:50估值 ${dayPct >= 0 ? "+" : ""}${dayPct.toFixed(2)}%），A类加底仓 + C类做波段双买`);
-        } else if (valPct < 38 || dd60 <= -5 || (dd60 <= -3.5 && dayPct <= -0.8)) {
-          buyShort = 120;
-          m.action = "BUY";
-          reasons.push(`阶段调整到位（${valPct}%分位 / 60日回撤 ${dd60}% / 14:50估值 ${dayPct >= 0 ? "+" : ""}${dayPct.toFixed(2)}%），小幅买入 C 类 020435 做波段`);
+          const dipLbl = isADip ? "急跌抄底加码" : dp < -0.15 ? "盘中绿盘多买" : "今日优选中枢定投";
+          reasons.push(`8核智选精选（预算池 ¥${aBudget}｜占比 ${m.cur_weight_pct}%→动态目标 ${m.opt_weight_pct}%｜盘中实时 ${dp >= 0 ? "+" : ""}${dp.toFixed(2)}%）`);
+          const sCls = k === "a_yifangda_bond" ? "B" : "C";
+          const parts = [];
+          if (buyLong > 0) parts.push(`${cfg.long_code}(A类) ¥${buyLong}`);
+          if (buyShort > 0) parts.push(`${cfg.short_code}(${sCls}类) ¥${buyShort}`);
+          splitTxt = `🎯 今日买入：${parts.join(" ＋ ")}`;
+          intradayTag = dp < -0.1 ? `📉 ${dipLbl}` : `⚖️ ${dipLbl}`;
+          longTxt = buyLong > 0 ? `🟢 买 ${cfg.long_code}(A) ¥${buyLong}` : "今日不买（¥0）";
+          shortTxt = buyShort > 0 ? `🟢 买 ${cfg.short_code}(${sCls}) ¥${buyShort}` : "今日不买（¥0）";
         } else {
           m.action = "HOLD";
-          reasons.push(`当前位置 ${valPct}% 分位（60日回撤 ${dd60}%）尚未出现明显折扣，现有 002849 底仓保留不动`);
+          reasons.push(aSkipReasons[k] || "今日优先把 A 股预算集中给更有性价比的 1~2 只标的，本基今日休整。");
+          splitTxt = "⚪ 今日轮休不买（¥0，聚焦前 2 只更优标的）";
+          intradayTag = dp > 0.2 ? "📈 偏贵休整" : "⚪ 今日轮休";
+          longTxt = "今日不买（¥0）";
+          shortTxt = "今日不买（¥0）";
         }
         totalBuyLong += buyLong;
         totalBuyShort += buyShort;
@@ -782,79 +1146,120 @@
           ...m,
           buy_long_amount: buyLong,
           buy_short_amount: buyShort,
-          buy_amount: buyLong + buyShort,
-          long_action_text: buyLong > 0 ? `🟢 买 002849(A类) ¥${buyLong}` : "底仓不动（¥0）",
-          short_action_text: buyShort > 0 ? `🟢 买 020435(C类) ¥${buyShort}` : "暂不买（¥0）",
-          fee_tip: "14:50 准收盘定格确认位置；波段仓买 020435（满30天免赎回费），深跌黄金区才加 002849 A类。",
+          buy_amount: buyTot,
+          long_action_text: longTxt,
+          short_action_text: shortTxt,
+          split_plan_text: splitTxt,
+          intraday_tag: intradayTag,
+          fee_tip: cfg.fee_rules?.long_redeem_note || "15:00前按今日收盘净值成交，系统已自动聚焦最省心单品。",
           signal_reasons: reasons,
         });
         continue;
       }
 
-      if (k === "a_penghua" || k === "a_yifangda_bond") {
-        const isGoodBondSpot = valPct < 48 || dayPct <= -0.02 || rsi14 <= 52;
-        if ((longGap >= 2.0 || shortGap >= 1.5) && isGoodBondSpot) {
-          if (longGap >= 2.0) buyLong = _roundStep10(Math.min(220, Math.max(80, safeTotal * (longGap / 100.0) * 0.015)));
-          if (shortGap >= 1.5) buyShort = _roundStep10(Math.min(150, Math.max(50, safeTotal * (shortGap / 100.0) * 0.014)));
-          m.action = "BUY";
-          reasons.push(`固收压舱石缺口较大（当前占比 ${m.cur_weight_pct}% → 目标 ${m.opt_weight_pct}%），14:50 估值 ${dayPct >= 0 ? "+" : ""}${dayPct.toFixed(2)}% 处于舒适配置区`);
-        } else {
-          m.action = "HOLD";
-          reasons.push(`今日固收估值 ${valPct}% 分位偏高或缺口已足，暂不追投`);
-        }
-        totalBuyLong += buyLong;
-        totalBuyShort += buyShort;
+      // 美股双核（标普500 & 纳指100）：4账户精准拆单 + 昨夜/期指双层实时调仓 + 休市门控
+      if (!usOpenTonight) {
+        m.action = "HOLD";
         decisions.push({
           ...m,
-          buy_long_amount: buyLong,
-          buy_short_amount: buyShort,
-          buy_amount: buyLong + buyShort,
-          long_action_text: buyLong > 0 ? `🟢 买 ${cfg.long_code}(A类) ¥${buyLong}` : "今日不买（¥0）",
-          short_action_text: buyShort > 0 ? `🟢 买 ${cfg.short_code}(${k === "a_yifangda_bond" ? "B" : "C"}类) ¥${buyShort}` : "今日不买（¥0）",
-          fee_tip: "A类作15年稳健债底；B/C类满30天0赎回费，留作股市大跌抄底弹药库。",
-          signal_reasons: reasons,
+          buy_long_amount: 0,
+          buy_short_amount: 0,
+          buy_amount: 0,
+          long_action_text: "美股休市（¥0）",
+          short_action_text: "美股休市（¥0）",
+          split_plan_text: `🇺🇸 今晚${usHolidayReason}休市 · QDII停申购 ¥0`,
+          intraday_tag: `🇺🇸 ${usHolidayReason}`,
+          fee_tip: "自动识别美股法定节假日，避免在 4 个 App 白操作下单失败。",
+          signal_reasons: [`🇺🇸 今晚美股因【${usHolidayReason}】休市，今日美股买入 ¥0。`],
         });
         continue;
       }
 
-      const futuresSurgeBlock = dayPct >= 1.5 && valPct >= 18.0;
-      if (!futuresSurgeBlock) {
-        if (longGap >= 1.5 && valPct <= 65.0) {
-          let stageMult = valPct < 20 ? 1.45 : valPct < 40 ? 1.2 : 0.9;
-          if (dayPct <= -1.2) stageMult += 0.25;
-          if (usdcnyPrice > 7.2) stageMult *= 0.85;
-          buyLong = _roundStep10(Math.min(500, Math.max(80, safeTotal * (longGap / 100.0) * 0.024 * stageMult)));
-          reasons.push(`A类底仓缺口 ${longGap >= 0 ? "+" : ""}${longGap.toFixed(1)}% 且处于 ${valPct}% 合理偏低阶段位置`);
+      const effPct = m.day_pct;
+      const valPct = m.val_pct;
+      const futP = Number(liveAssets[k]?.futures_pct ?? effPct);
+      const prevP = Number(liveAssets[k]?.prev_close_pct ?? 0);
+      let baseAmt, totalUs, buyLong = 0, buyShort = 0, splitTxt, longTxt, shortTxt;
+
+      if (k === "us_sp500") {
+        baseAmt = 50;
+        const delta = _roundStep10(-effPct * 35);
+        const valAdj = valPct < 25 ? 20 : valPct < 40 ? 10 : valPct > 70 ? -20 : 0;
+        totalUs = (effPct >= 1.2 && valPct >= 20) || valPct >= 76 || dcaCashRem < 100
+          ? 0
+          : _clamp(_roundStep10(baseAmt + delta + valAdj + fxAdj + newsAdj), 0, 80);
+        if ((effPct <= -0.5 || valPct < 30) && totalUs >= 40) {
+          buyLong = Math.min(40, Math.max(20, _roundStep10(totalUs * 0.6)));
+          buyShort = Math.min(40, totalUs - buyLong);
+        } else {
+          buyLong = Math.min(40, totalUs);
+          buyShort = Math.min(40, totalUs - buyLong);
         }
-        const isDipStage = valPct < 25 || dd60 <= -6 || dd250 <= -12;
-        if (isDipStage && shortGap > -2.0) {
-          let dipStr = 1.0 + (dd60 <= -12 ? 0.6 : 0) + (valPct < 15 ? 0.4 : 0) + (dayPct <= -1.2 ? 0.25 : 0);
-          if (usdcnyPrice > 7.2) dipStr *= 0.85;
-          const gapShort = Math.max(0.03, shortGap / 100.0);
-          buyShort = _roundStep10(Math.min(600, Math.max(80, safeTotal * gapShort * 0.035 * dipStr)));
-          reasons.push(`已跌出黄金坑（60日回撤 ${dd60}% / 估值 ${valPct}% 分位），额外加买 C类做反弹波段`);
-        }
+        const aCnt = Math.floor(buyLong / 10);
+        const cCnt = Math.floor(buyShort / 10);
+        const pts = [];
+        if (aCnt > 0) pts.push(`摩根标普A(017641) ${aCnt}户×¥10=¥${buyLong}`);
+        if (cCnt > 0) pts.push(`摩根标普C(019305) ${cCnt}户×¥10=¥${buyShort}`);
+        splitTxt = pts.length ? `🎯 4账户拆单：${pts.join(" ＋ ")}` : "⚪ 今日暂停追高（4账户全 ¥0）";
+        longTxt = buyLong > 0 ? `🟢 摩根A ${aCnt}户×¥10 = ¥${buyLong}` : "今日不买（¥0）";
+        shortTxt = buyShort > 0 ? `🟢 摩根C ${cCnt}户×¥10 = ¥${buyShort}` : "今日不买（¥0）";
       } else {
-        reasons.push(`14:50 美股期指盘前急涨 ${dayPct >= 0 ? "+" : ""}${dayPct.toFixed(2)}%，今晚建仓性价比下降，暂缓追高`);
+        baseAmt = 70;
+        const delta = _roundStep10(-effPct * 50);
+        const valAdj = valPct < 25 ? 30 : valPct < 40 ? 10 : valPct > 70 ? -30 : 0;
+        totalUs = (effPct >= 1.2 && valPct >= 20) || valPct >= 76 || dcaCashRem < 100
+          ? 0
+          : _clamp(_roundStep10(baseAmt + delta + valAdj + fxAdj + newsAdj), 0, 120);
+        if ((effPct <= -0.5 || valPct < 30) && totalUs >= 60) {
+          buyShort = Math.min(40, Math.max(20, _roundStep10(totalUs * 0.35)));
+          buyLong = Math.min(80, totalUs - buyShort);
+        } else {
+          buyLong = Math.min(80, totalUs);
+          buyShort = Math.min(40, totalUs - buyLong);
+        }
+        let southA = Math.min(40, _roundStep10(buyLong / 2.0));
+        const guotaiA = Math.min(40, buyLong - southA);
+        if (southA + guotaiA < buyLong) southA = Math.min(40, buyLong - guotaiA);
+        const saCnt = Math.floor(southA / 10);
+        const gtCnt = Math.floor(guotaiA / 10);
+        const scCnt = Math.floor(buyShort / 10);
+        const pts = [];
+        if (saCnt > 0) pts.push(`南方纳指A(016452) ${saCnt}户×¥10=¥${southA}`);
+        if (gtCnt > 0) pts.push(`国泰纳指(160213) ${gtCnt}户×¥10=¥${guotaiA}`);
+        if (scCnt > 0) pts.push(`南方纳指C(016453) ${scCnt}户×¥10=¥${buyShort}`);
+        splitTxt = pts.length ? `🎯 4账户拆单：${pts.join(" ＋ ")}` : "⚪ 今日暂停追高（4账户全 ¥0）";
+        longTxt = buyLong > 0 ? `🟢 南方A ¥${southA} ＋ 国泰 ¥${guotaiA}` : "今日不买（¥0）";
+        shortTxt = buyShort > 0 ? `🟢 南方C ${scCnt}户×¥10 = ¥${buyShort}` : "今日不买（¥0）";
       }
 
-      if (buyLong > 0 || buyShort > 0) {
+      const buyTot = buyLong + buyShort;
+      const reasons = [];
+      let intradayTag;
+      if (buyTot > 0) {
         m.action = "BUY";
-        reasons.push(`14:50 实时美股期指 ${dayPct >= 0 ? "+" : ""}${dayPct.toFixed(2)}% 已确认无异常暴涨风险`);
+        const deltaB = buyTot - baseAmt;
+        if (effPct <= -0.35 || deltaB > 0) intradayTag = `📉 盘中逢跌加码 (${deltaB >= 0 ? "+" : ""}¥${deltaB})`;
+        else if (effPct >= 0.35 || deltaB < 0) intradayTag = `📈 涨势缩量控费 (¥${deltaB})`;
+        else intradayTag = "⚖️ 盘中均衡定投";
+        reasons.push(`双层实时估值（昨夜收盘 ${prevP >= 0 ? "+" : ""}${prevP.toFixed(2)}% ＋ 今日期指 ${futP >= 0 ? "+" : ""}${futP.toFixed(2)}% → 综合 ${effPct >= 0 ? "+" : ""}${effPct.toFixed(2)}%｜分位 ${valPct}%｜汇率 ${usdcnyPrice.toFixed(2)}），严格按 4 账户限购天花板拆单。`);
       } else {
         m.action = "HOLD";
-        if (!reasons.length) reasons.push("阶段位置尚不便宜，今日保持观望等待更好买点");
+        intradayTag = effPct >= 1.2 ? "📈 急涨停追 ¥0" : "⚪ 今日观望 ¥0";
+        reasons.push(`综合估值 ${effPct >= 0 ? "+" : ""}${effPct.toFixed(2)}% 偏贵或处于 ${valPct}% 高位区，今日暂停追高。`);
       }
+
       totalBuyLong += buyLong;
       totalBuyShort += buyShort;
       decisions.push({
         ...m,
         buy_long_amount: buyLong,
         buy_short_amount: buyShort,
-        buy_amount: buyLong + buyShort,
-        long_action_text: buyLong > 0 ? `🟢 买 A类 ¥${buyLong}` : "今日不买（¥0）",
-        short_action_text: buyShort > 0 ? `🟢 买 C类 ¥${buyShort}` : "今日不买（¥0）",
-        fee_tip: "15:00前下单按今晚美股收盘净值成交；A类长抱15年，C类满7天0赎回费留作大周期高点止盈。",
+        buy_amount: buyTot,
+        long_action_text: longTxt,
+        short_action_text: shortTxt,
+        split_plan_text: splitTxt,
+        intraday_tag: intradayTag,
+        fee_tip: "15:00前下单按今晚美股收盘成交；A类长拿15年，C类满7天0赎回费做波段。",
         signal_reasons: reasons,
       });
     }
@@ -864,32 +1269,42 @@
     const sellItems = decisions.filter((d) => d.action === "SELL");
     let verdict = "";
     if (totalBuy === 0 && totalSell === 0) {
-      verdict = "今日市场无高性价比买点且未触发大周期止盈，最佳操作是：空手观望（买入 ¥0 / 卖出 ¥0）。";
+      verdict = "今日市场盘中偏贵且未触发大周期止盈，最佳操作是：空手观望（买入 ¥0 / 卖出 ¥0）。";
     } else if (totalBuy === 0 && totalSell > 0) {
-      verdict = `今日不新增买入（¥0），触发大周期止盈信号，建议卖出 C/B 类波段仓合计 ¥${totalSell.toLocaleString("zh-CN")}。`;
+      verdict = `今日不新增买入（¥0），触发大周期止盈信号，建议卖出已满期 C/B 类波段仓合计 ¥${totalSell.toLocaleString("zh-CN")}。`;
     } else {
-      const parts = buyItems.map((d) => `${d.name}(A类¥${d.buy_long_amount}/C·B类¥${d.buy_short_amount})`);
-      verdict = `今日建议合计买入 ¥${totalBuy.toLocaleString("zh-CN")}（其中 A类长期底仓 ¥${totalBuyLong.toLocaleString("zh-CN")}，C/B类波段机动 ¥${totalBuyShort.toLocaleString("zh-CN")}）：${parts.join("、")}`;
+      const parts = buyItems.map((d) => `${d.name}(¥${d.buy_amount})`);
+      verdict = `今日实时建议合计买入 ¥${totalBuy.toLocaleString("zh-CN")}（A类长期底仓 ¥${totalBuyLong.toLocaleString("zh-CN")} ＋ C/B类波段 ¥${totalBuyShort.toLocaleString("zh-CN")}）：${parts.join("、")}`;
     }
 
     const summaryLines = [
       verdict,
-      `当前 6 核总持仓 ¥${totalValue.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}｜14:50 现场切片：沪深300 ${hs300Pct >= 0 ? "+" : ""}${hs300Pct.toFixed(2)}%、标普期货(ES) ${esFutPct >= 0 ? "+" : ""}${esFutPct.toFixed(2)}%、纳指期货(NQ) ${nqFutPct >= 0 ? "+" : ""}${nqFutPct.toFixed(2)}%、汇率 ${usdcnyPrice.toFixed(4)}。`,
+      dynamicRegime.summary_text,
+      `8核有效持仓 ¥${totalValue.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}（剩余定投子弹 ¥${Math.round(dcaCashRem).toLocaleString("zh-CN")}｜长电狙击池 ¥${Math.round(cjdlCashRem).toLocaleString("zh-CN")}）｜实时切片：沪深300 ${hs300Pct >= 0 ? "+" : ""}${hs300Pct.toFixed(2)}%、标普ES ${esFutPct >= 0 ? "+" : ""}${esFutPct.toFixed(2)}%、纳指NQ ${nqFutPct >= 0 ? "+" : ""}${nqFutPct.toFixed(2)}%、汇率 ${usdcnyPrice.toFixed(4)}。`,
     ];
     if (sellItems.length) {
-      summaryLines.push(`🔴 大周期高点止盈：${sellItems.map((d) => `${d.name}(卖¥${d.sell_short_amount})`).join("、")} 破位触发止盈。`);
+      summaryLines.push(`🔴 大周期高点止盈：${sellItems.map((d) => `${d.name}(卖¥${d.sell_short_amount})`).join("、")} 破位触发止盈，建议赎回转入 110018 债基B。`);
     }
     if (cjdlNote) summaryLines.push(`⚡ 长江电力（600900）：${cjdlNote}。`);
 
     return {
       generated_at: snap.fetched_at,
+      window_label: "14:40",
       calendar_status: snap.calendar_status,
       a_market_open_today: true,
+      us_market_open_tonight: usOpenTonight,
+      us_holiday_reason: usHolidayReason,
       total_portfolio_value: Number(totalValue.toFixed(2)),
       total_buy_today: totalBuy,
       total_buy_long: Math.round(totalBuyLong),
       total_buy_short: Math.round(totalBuyShort),
       total_sell_today: Math.round(totalSell),
+      dynamic_regime: dynamicRegime,
+      cash_pool: {
+        dca_cash_remaining: Number(dcaCashRem.toFixed(2)),
+        cjdl_cash_remaining: Number(cjdlCashRem.toFixed(2)),
+        total_cash_remaining: Number((dcaCashRem + cjdlCashRem).toFixed(2)),
+      },
       executive_summary: summaryLines,
       decisions,
       benchmarks: bm,
@@ -960,11 +1375,18 @@
     snaps.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  function computeReturnsReport(vault, model, snap) {
+  function computeReturnsReport(vault, model, snap, planOpt) {
     const order = model.asset_order || Object.keys(model.assets_meta);
     const metaAssets = model.assets_meta || {};
     const vAssets = vault.assets || {};
     const isOpen = Boolean(snap.a_market_open_today);
+    const dynMap = Object.fromEntries((planOpt?.decisions || []).map((d) => [d.key, d.opt_weight_pct]));
+    const dynReg = planOpt?.dynamic_regime || {};
+    const dynSecTarget = {
+      us_equity: dynReg.us_pct,
+      a_dividend: dynReg.a_div_pct,
+      a_fixed: dynReg.a_fixed_pct,
+    };
 
     let totalVal = 0;
     let totalCost = 0;
@@ -1004,7 +1426,7 @@
         name: ma.name || k,
         market: ma.market || "A",
         category: ma.category || "",
-        target_weight_pct: Number(((ma.target_total || 0) * 100.0).toFixed(1)),
+        target_weight_pct: dynMap[k] !== undefined ? Number(dynMap[k]) : Number(((ma.target_total || 0) * 100.0).toFixed(1)),
         today_est_pct: Number(rawPct.toFixed(2)),
         today_est_pnl: todayPnl,
         long_amount: Number(la.toFixed(2)),
@@ -1044,7 +1466,7 @@
       return {
         key: sm.key,
         name: sm.name,
-        target_pct: sm.target_pct,
+        target_pct: dynSecTarget[sm.key] ?? sm.target_pct,
         cur_weight_pct: totalVal > 0 ? Number(((sv / totalVal) * 100.0).toFixed(2)) : 0,
         total_value: sv,
         total_cost: sc,
@@ -1128,7 +1550,7 @@
       ["sh000300", "沪深300", "A股核心权重"],
       ["sz399006", "创业板指", "成长赛道"],
       ["sh000688", "科创50", "硬科技芯片"],
-      ["sh000922", "中证红利", "高股息防御"],
+      ["sh515450", "红利低波50ETF", "008163实时锚"],
     ],
     us_indices: [
       ["us.INX", "标普500指数", "美股大盘基石"],
@@ -1173,13 +1595,13 @@
 
   function getAllRequiredSymbols(model, vault) {
     const syms = new Set([
-      "sh000300", "sh511010", "sh513100", "sh513500", "usINX", "usNDX", "whUSDCNY",
+      "sh000300", "sh515450", "sh511260", "sh511010", "sh513100", "sh513500", "usINX", "usNDX", "whUSDCNY",
     ]);
     for (const group of Object.values(RADAR_SPECS)) {
       for (const [sym] of group) syms.add(sym);
     }
     const fMeta = model.funds_meta || {};
-    for (const fk of ["a_jinxin", "a_penghua", "a_yifangda_bond"]) {
+    for (const fk of ["a_hongli50", "a_jinxin", "a_penghua", "a_yifangda_bond"]) {
       for (const h of fMeta[fk]?.top10 || []) {
         if (h.symbol) syms.add(h.symbol);
       }
@@ -1287,23 +1709,23 @@
 
     const shPct = aIndices.find((x) => x.symbol === "sh000001")?.pct || 0;
     const kcPct = aIndices.find((x) => x.symbol === "sh000688")?.pct || 0;
-    const divPct = aIndices.find((x) => x.symbol === "sh000922")?.pct || 0;
+    const divPct = aIndices.find((x) => x.symbol === "sh515450")?.pct || 0;
     const bondPct = macroItems.find((x) => x.symbol === "sh511260")?.pct || 0;
     const nqPct = usIndices.find((x) => x.symbol === "us.IXIC")?.pct || 0;
     const nqFutPct = usIndices.find((x) => x.symbol === "hf_NQ")?.pct || 0;
 
     const pulseParts = [];
     if (kcPct - divPct <= -1.0) {
-      pulseParts.push(`A股呈「红利防御占优、硬科技调整」分化（科创50 ${kcPct.toFixed(2)}% vs 中证红利 ${divPct.toFixed(2)}%）`);
+      pulseParts.push(`A股呈「红利防御占优、硬科技调整」分化（科创50 ${kcPct.toFixed(2)}% vs 红利低波50 ${divPct.toFixed(2)}%）`);
     } else if (kcPct - divPct >= 1.0) {
       pulseParts.push(`A股成长科技风格领涨（科创50 ${kcPct.toFixed(2)}% vs 上证 ${shPct.toFixed(2)}%）`);
     } else {
-      pulseParts.push(`A股大盘与红利整体稳健波动（上证 ${shPct.toFixed(2)}%，中证红利 ${divPct.toFixed(2)}%）`);
+      pulseParts.push(`A股大盘与红利整体稳健波动（上证 ${shPct.toFixed(2)}%，红利低波50 ${divPct.toFixed(2)}%）`);
     }
     if (bondPct > 0 && shPct < 0) pulseParts.push(`十年国债ETF（+${bondPct.toFixed(2)}%）发挥股债跷跷板压舱石作用`);
     const usLead = Math.abs(nqFutPct) > 0.05 ? nqFutPct : nqPct;
     if (usLead >= 0.8) pulseParts.push(`美股科技算力情绪偏强（纳指方向 +${usLead.toFixed(2)}%）`);
-    else if (usLead <= -0.8) pulseParts.push(`美股科技线承压回调（纳指方向 ${usLead.toFixed(2)}%），留意14:50 QDII低吸机会`);
+    else if (usLead <= -0.8) pulseParts.push(`美股科技线承压回调（纳指方向 ${usLead.toFixed(2)}%），留意14:40 QDII低吸机会`);
     else pulseParts.push(`美股大盘与期指平稳震荡（纳指方向 ${usLead >= 0 ? "+" : ""}${usLead.toFixed(2)}%）`);
 
     const volatiles = [...mag7, ...usCore, ...aDividend, ...aLeaders, ...customWatchlist]

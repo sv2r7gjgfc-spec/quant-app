@@ -12,14 +12,14 @@
   <link rel="icon" type="image/png" href="./static/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./static/icon-180.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css?v=12" />
-  <script src="./static/echarts.min.js?v=12"></script>
+  <link rel="stylesheet" href="./styles.css?v=13" />
+  <script src="./static/echarts.min.js?v=13"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-badge">14:50</div>
+        <div class="brand-badge">14:40</div>
         <div>
           <h1>智能基金与市场量化管家</h1>
           <p id="calendar-status" class="subtitle">云端独立版 · 准备连接国内实时行情...</p>
@@ -31,7 +31,7 @@
           <strong id="live-clock">--:--:--</strong>
         </div>
         <div class="meta-pill">
-          <span class="meta-label">距14:50窗口</span>
+          <span class="meta-label">距14:40窗口</span>
           <strong id="countdown-1450">--</strong>
         </div>
         <div class="meta-pill hide-xs">
@@ -56,40 +56,57 @@
   <main class="container">
     <div id="loading-banner" class="loading-banner">请先解锁您的个人加密账本，解锁后立即直连拉取 A股 / 美股实时行情...</div>
 
-    <!-- TAB 1: 今日操作指令 -->
+    <!-- TAB 1: 今日操作指令（首屏极简置顶：0填写、看一眼直接下单） -->
     <section id="tab-today" class="tab-panel active">
       <div class="kpi-grid kpi-grid-3">
         <div class="kpi-card">
-          <span class="kpi-label">6核有效总持仓</span>
+          <span class="kpi-label">8核有效总持仓</span>
           <strong id="kpi-total-val" class="kpi-value">--</strong>
-          <span class="kpi-sub">目标配比：美股38% / A股红利30% / 固收32%</span>
+          <span id="kpi-total-sub" class="kpi-sub">每日动态呼吸中枢：美20% / 红利30% / 固收50%</span>
         </div>
         <div class="kpi-card kpi-buy">
-          <span class="kpi-label">今日建议总买入</span>
+          <span class="kpi-label">今日盘中建议总买入</span>
           <strong id="kpi-total-buy" class="kpi-value">--</strong>
           <span id="kpi-buy-split" class="kpi-sub">A类底仓 -- ｜ C/B类波段 --</span>
         </div>
         <div class="kpi-card kpi-sell">
           <span class="kpi-label">今日高点建议卖出</span>
           <strong id="kpi-total-sell" class="kpi-value">--</strong>
-          <span class="kpi-sub">仅在大周期泡沫破位时卖出 C/B 类波段仓</span>
+          <span class="kpi-sub">仅在大周期泡沫破位时卖出已满期 C/B 类波段</span>
         </div>
       </div>
 
       <div class="card summary-card">
         <div class="card-header">
-          <h2>💡 今日操作结论</h2>
+          <h2>💡 今日 14:40 现场指令（随盘中每 30 秒动态调节）</h2>
           <div class="card-actions">
             <span id="fetched-at-tag" class="tag-muted">更新于 --</span>
             <button id="btn-apply-today" class="btn-success">✓ 一键确认今日已跟单</button>
             <button id="btn-undo-apply" class="btn-secondary" style="display:none;">↺ 撤销记账</button>
           </div>
         </div>
-        <p class="helper-hint">💡 本页面已升级为 0 元永久独立云端版：家里电脑彻底关机后，您在外面用 5G 不翻墙打开照样实时拉取行情并记账。</p>
+        <div id="dyn-regime-banner" class="dyn-regime-banner">正在结合全球估值、盘口与宏观快讯动态计算今日配比...</div>
         <ul id="executive-summary-list" class="summary-list"></ul>
         <div id="benchmarks-strip" class="benchmarks-strip"></div>
+      </div>
 
-        <div id="today-news-box" class="news-box">
+      <div class="section-title">
+        <h3>🇺🇸 美股 4 账户照抄拆单（摩根标普 ≤ ¥80 ｜ 南方+国泰纳指 ≤ ¥120）</h3>
+      </div>
+      <div id="us-share-cards" class="decision-grid"></div>
+
+      <div class="section-title">
+        <h3>🇨🇳 A股智选执行清单（每日常温 ≤ ¥200 / 急跌 ≤ ¥280 · 精选前1~2只）</h3>
+      </div>
+      <div id="a-share-cards" class="decision-grid"></div>
+
+      <div class="section-title">
+        <h3>⚡ 长江电力（600900）实时盯盘与专项狙击池</h3>
+      </div>
+      <div id="cjdl-panel"></div>
+
+      <div class="card" style="margin-top:18px;">
+        <div id="today-news-box" class="news-box" style="margin-top:0;padding-top:0;border-top:none;">
           <div class="news-box-head">
             <div class="news-title-group">
               <strong>📰 今日实时财经快讯</strong>
@@ -116,21 +133,6 @@
           <div id="news-load-more-row" class="news-more-row" style="display:none;"></div>
         </div>
       </div>
-
-      <div class="section-title">
-        <h3>⚡ 长江电力（600900）实时盯盘与触发价</h3>
-      </div>
-      <div id="cjdl-panel"></div>
-
-      <div class="section-title">
-        <h3>🇨🇳 A股基金执行清单（已自动选定最省手续费代码）</h3>
-      </div>
-      <div id="a-share-cards" class="decision-grid"></div>
-
-      <div class="section-title">
-        <h3>🇺🇸 美股指数大类执行清单（直接按大类总额申购/止盈）</h3>
-      </div>
-      <div id="us-share-cards" class="decision-grid"></div>
     </section>
 
     <!-- TAB 2: 市场风向标 -->
@@ -205,7 +207,7 @@
     <section id="tab-returns" class="tab-panel">
       <div class="kpi-grid kpi-grid-3">
         <div class="kpi-card">
-          <span class="kpi-label">6核总资产 / 累计投入本金</span>
+          <span class="kpi-label">8核总资产 / 累计投入本金</span>
           <strong id="ret-total-val" class="kpi-value">--</strong>
           <span id="ret-total-cost" class="kpi-sub">累计投入本金 --</span>
         </div>
@@ -245,7 +247,7 @@
           <div id="chart-profit-curve" class="echart-box"></div>
         </div>
         <div class="card chart-card">
-          <div class="card-header"><h2>📊 6核心标的盈亏贡献柱状图（元）</h2></div>
+          <div class="card-header"><h2>📊 8核心标的盈亏贡献柱状图（元）</h2></div>
           <div id="chart-asset-contrib" class="echart-box"></div>
         </div>
       </div>
@@ -264,7 +266,7 @@
 
       <div class="card" style="margin-top:16px;">
         <div class="card-header">
-          <h2>🔍 6核心标的超详细收益穿透表（区分 A类长期仓 vs C/B类波段仓）</h2>
+          <h2>🔍 8核心标的超详细收益穿透表（区分 A类长期仓 vs C/B类波段仓）</h2>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -308,7 +310,7 @@
       </div>
 
       <details id="legacy-holdings-details" class="card legacy-box" style="margin-top:16px;">
-        <summary>📦 查看已剔除停止新投的老仓位参考（不计入 6 核策略，共约 ¥1,580.42）</summary>
+        <summary>📦 查看已剔除停止新投的老仓位参考（不计入 8 核策略，共约 ¥1,580.42）</summary>
         <div id="legacy-holdings-list" class="legacy-list"></div>
       </details>
     </section>
@@ -350,15 +352,14 @@
 
         <div class="card">
           <div class="card-header">
-            <h2>📧 每日 14:50 QQ 邮箱定时推送（依然自动运行）</h2>
+            <h2>📧 每日 14:40 QQ 邮箱准时推送（双班占坑防堵车）</h2>
           </div>
           <div class="rules-prose">
             <div class="rule-block">
               <h4>电脑关机照常准点收邮件</h4>
               <p>
-                • 您的 <strong>QQ 邮箱（210033460@qq.com）</strong> 定时推送服务由您私有的 GitHub Actions 云端独立运行；<br>
-                • 每个中国交易日 <strong>14:50</strong> 自动发基金与美股大类买卖邮件，交易时段每 10 分钟自动巡检 <strong>长江电力（600900）</strong> 买点与止盈提醒。<br>
-                • 如需测试发信或修改邮箱授权码，可打开本地桌面端配置面板操作。
+                • 您的 <strong>QQ 邮箱</strong> 定时推送由私有 GitHub Actions 云端独立运行（已开启 13:10 + 13:45 双班提前占坑），每个交易日 <strong>14:40</strong> 准时发出 8 核动态配比与 4 账户拆单指令，留足 20 分钟下单！<br>
+                • 交易时段每 10 分钟自动巡检 <strong>长江电力（600900）</strong> 买点与止盈提醒，且次日自动用官方净值校准持仓曲线。
               </p>
             </div>
           </div>
@@ -447,7 +448,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="./live_engine.js?v=12"></script>
-  <script src="./app.js?v=12"></script>
+  <script src="./live_engine.js?v=13"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>
