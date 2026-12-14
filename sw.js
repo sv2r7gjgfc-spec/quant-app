@@ -1,13 +1,13 @@
-// Network-First(HTML) + Stale-While-Revalidate(静态图标/库) Service Worker（实时行情直连国内接口）
-const CACHE_NAME = "quant-pwa-shell-v13";
+// Network-First(HTML与data/*.json) + Stale-While-Revalidate(静态图标/库) Service Worker（实时行情直连国内接口）
+const CACHE_NAME = "quant-pwa-shell-v14";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=13",
-  "./live_engine.js?v=13",
-  "./app.js?v=13",
+  "./styles.css?v=14",
+  "./live_engine.js?v=14",
+  "./app.js?v=14",
   "./manifest.webmanifest",
-  "./static/echarts.min.js?v=13",
+  "./static/echarts.min.js?v=14",
   "./static/icon-180.png",
   "./static/icon-192.png",
   "./static/icon-512.png",
@@ -40,16 +40,17 @@ self.addEventListener("fetch", (event) => {
   }
 
   const isNav = req.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
-  if (isNav) {
+  const isData = url.pathname.includes("/data/");
+  if (isNav || isData) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) => {
         const timeoutP = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 3500));
-        return Promise.race([fetch(req), timeoutP])
+        return Promise.race([fetch(req, { cache: "no-store" }), timeoutP])
           .then((res) => {
             if (res && res.status === 200) cache.put(req, res.clone());
             return res;
           })
-          .catch(() => cache.match(req).then((c) => c || cache.match("./index.html")));
+          .catch(() => cache.match(req, { ignoreSearch: true }).then((c) => c || (isNav ? cache.match("./index.html") : null)));
       })
     );
     return;

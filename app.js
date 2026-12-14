@@ -690,15 +690,16 @@
     if (!charts.contrib) charts.contrib = echarts.init(contribEl);
     if (!charts.sector) charts.sector = echarts.init(sectorEl);
 
+    const isNarrow = window.innerWidth < 520;
     const snaps = data.daily_snapshots || [];
     charts.curve.setOption({
       tooltip: { trigger: "axis" },
-      legend: { data: ["累计收益(元)", "累计收益率(%)"], top: 0 },
-      grid: { left: 12, right: 12, top: 46, bottom: 26, containLabel: true },
-      xAxis: { type: "category", data: snaps.map((s) => s.date) },
+      legend: { data: ["累计收益(元)", "累计收益率(%)"], top: 0, itemGap: isNarrow ? 8 : 16, textStyle: { fontSize: isNarrow ? 10 : 12 } },
+      grid: { left: isNarrow ? 6 : 12, right: isNarrow ? 6 : 12, top: 44, bottom: 26, containLabel: true },
+      xAxis: { type: "category", data: snaps.map((s) => s.date), axisLabel: { fontSize: isNarrow ? 10 : 11 } },
       yAxis: [
-        { type: "value", axisLabel: { formatter: "¥{value}" } },
-        { type: "value", axisLabel: { formatter: "{value}%" } },
+        { type: "value", axisLabel: { formatter: "¥{value}", fontSize: isNarrow ? 10 : 11 } },
+        { type: "value", axisLabel: { formatter: "{value}%", fontSize: isNarrow ? 10 : 11 } },
       ],
       series: [
         { name: "累计收益(元)", type: "line", smooth: true, symbolSize: 8, data: snaps.map((s) => s.total_profit), itemStyle: { color: "#dc2626" }, areaStyle: { color: "rgba(220,38,38,0.08)" } },
@@ -709,16 +710,16 @@
     const assets = data.by_asset || [];
     charts.contrib.setOption({
       tooltip: { trigger: "axis" },
-      grid: { left: 8, right: 56, top: 14, bottom: 22, containLabel: true },
-      xAxis: { type: "value", axisLabel: { formatter: "¥{value}" } },
-      yAxis: { type: "category", axisLabel: { interval: 0, fontSize: 11 }, data: assets.map((a) => a.name).reverse() },
+      grid: { left: 4, right: isNarrow ? 64 : 60, top: 14, bottom: 22, containLabel: true },
+      xAxis: { type: "value", axisLabel: { formatter: "¥{value}", fontSize: isNarrow ? 10 : 11 } },
+      yAxis: { type: "category", axisLabel: { interval: 0, fontSize: isNarrow ? 10 : 11 }, data: assets.map((a) => a.name).reverse() },
       series: [
         {
           name: "累计盈亏(元)",
           type: "bar",
-          barWidth: 18,
+          barWidth: 16,
           data: assets.map((a) => ({ value: a.total_profit, itemStyle: { color: a.total_profit >= 0 ? "#dc2626" : "#059669", borderRadius: 4 } })).reverse(),
-          label: { show: true, position: "right", formatter: (p) => (p.value >= 0 ? "+" : "") + "¥" + p.value },
+          label: { show: true, position: "right", fontSize: isNarrow ? 10 : 11, formatter: (p) => (p.value >= 0 ? "+" : "") + "¥" + p.value },
         },
       ],
     });
@@ -1055,9 +1056,10 @@
 
   async function bootstrap() {
     try {
+      const cacheBust = Date.now();
       const [mRes, vRes] = await Promise.all([
-        fetch("./data/market_model.json", { cache: "no-store" }),
-        fetch("./data/vault.enc.json", { cache: "no-store" }),
+        fetch(`./data/market_model.json?t=${cacheBust}`, { cache: "no-store" }),
+        fetch(`./data/vault.enc.json?t=${cacheBust}`, { cache: "no-store" }),
       ]);
       marketModel = await mRes.json();
       encVault = await vRes.json();
