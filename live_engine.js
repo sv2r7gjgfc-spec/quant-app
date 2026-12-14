@@ -72,6 +72,21 @@
       if (isNaN(price)) return null;
       return { name: "美元兑人民币(USDCNY)", price, pct: Number(pct.toFixed(3)), time: parts[5] || "" };
     }
+    if (sym.startsWith("jj")) {
+      const name = parts[1] || sym;
+      const unitNav = parts[5] ? parseFloat(parts[5]) : 0.0;
+      const acNav = parts[6] ? parseFloat(parts[6]) : unitNav;
+      const pct = parts[7] !== undefined && parts[7] !== "" ? parseFloat(parts[7]) : 0.0;
+      const navDate = (parts[8] || "").trim();
+      return {
+        name,
+        price: isNaN(unitNav) ? 0.0 : unitNav,
+        ac_nav: isNaN(acNav) ? 0.0 : acNav,
+        pct: Number((isNaN(pct) ? 0.0 : pct).toFixed(2)),
+        nav_date: navDate,
+        time: navDate,
+      };
+    }
     const name = parts[1] || sym;
     const price = parts[3] ? parseFloat(parts[3]) : 0.0;
     const prevClose = parts[4] ? parseFloat(parts[4]) : price;
@@ -417,6 +432,288 @@
     };
   }
 
+  // ==================== 自适应估值校准引擎（预估涨跌 vs 官方实际涨跌闭环学习） ====================
+  const FUND_JJ_MAP = {
+    a_hongli50: "jj008163",
+    a_jinxin: "jj002849",
+    a_guokai_bond: "jj003376",
+    a_penghua: "jj001122",
+    a_yifangda_bond: "jj110017",
+    us_sp500: "jj017641",
+    us_ndx100: "jj016452",
+  };
+  const BOND_CAL_KEYS = ["a_guokai_bond", "a_yifangda_bond"];
+  const MIXED_CAL_KEYS = ["a_jinxin", "a_penghua", "a_yifangda_bond"];
+  const EST_STORAGE_KEY = "quant_est_model_v1";
+
+  function _defaultEstEntry() {
+    return {
+      beta: 1.0,
+      hs300_adj: 0.0,
+      alpha: 0.0,
+      ema_abs_err: 0.0,
+      auto_tuned_count: 0,
+      last_calibrated_date: "",
+      last_tuned_date: "",
+      last_tune_note: "",
+      pending: {},
+      history: [],
+    };
+  }
+
+  function _solveLinearSystem(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => [...row, b[i]]);
+    for (let i = 0; i < n; i++) {
+      let maxRow = i;
+      for (let k = i + 1; k < n; k++) {
+        if (Math.abs(M[k][i]) > Math.abs(M[maxRow][i])) maxRow = k;
+      }
+      const tmp = M[i];
+      M[i] = M[maxRow];
+      M[maxRow] = tmp;
+      if (Math.abs(M[i][i]) < 1e-12) return null;
+      for (let k = i + 1; k < n; k++) {
+        const factor = M[k][i] / M[i][i];
+        for (let j = i; j <= n; j++) M[k][j] -= factor * M[i][j];
+      }
+    }
+    const x = new Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) {
+      let sum = M[i][n];
+      for (let j = i + 1; j < n; j++) sum -= M[i][j] * x[j];
+      x[i] = sum / M[i][i];
+    }
+    return x;
+  }
+
+  function loadMergedEstModel(model) {
+    const serverAssets = (model.estimation_model && model.estimation_model.assets) || {};
+    let localAssets = {};
+    try {
+      const raw = global.localStorage ? global.localStorage.getItem(EST_STORAGE_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && parsed.assets) localAssets = parsed.assets;
+      }
+    } catch (_e) {}
+
+    const out = { version: "1.0.0", updated_at: "", assets: {} };
+    for (const k of Object.keys(FUND_JJ_MAP)) {
+      const srv = serverAssets[k] ? JSON.parse(JSON.stringify(serverAssets[k])) : null;
+      const loc = localAssets[k] ? JSON.parse(JSON.stringify(localAssets[k])) : null;
+      let picked = _defaultEstEntry();
+      if (srv && loc) {
+        const sDt = String(srv.last_calibrated_date || "");
+        const lDt = String(loc.last_calibrated_date || "");
+        const sLen = (srv.history || []).length;
+        const lLen = (loc.history || []).length;
+        picked = (lDt > sDt || (lDt === sDt && lLen >= sLen)) ? { ...picked, ...loc } : { ...picked, ...srv };
+      } else if (srv) {
+        picked = { ...picked, ...srv };
+      } else if (loc) {
+        picked = { ...picked, ...loc };
+      }
+      if (!picked.pending || typeof picked.pending !== "object") picked.pending = {};
+      if (!Array.isArray(picked.history)) picked.history = [];
+      out.assets[k] = picked;
+    }
+    return out;
+  }
+
+  function saveEstModelLocal(estModel) {
+    try {
+      if (!global.localStorage) return;
+      estModel.updated_at = getBeijingNow().fullStr;
+      global.localStorage.setItem(EST_STORAGE_KEY, JSON.stringify(estModel));
+    } catch (_e) {}
+  }
+
+  function applyEstCalibration(entry, key, rawEst, hs300Pct) {
+    const beta = Number(entry?.beta ?? 1.0);
+    const alpha = Number(entry?.alpha ?? 0.0);
+    const hsAdj = MIXED_CAL_KEYS.includes(key) ? Number(entry?.hs300_adj ?? 0.0) : 0.0;
+    return Number((beta * Number(rawEst || 0) + hsAdj * Number(hs300Pct || 0) + alpha).toFixed(2));
+  }
+
+  function reconcileAndTuneEstModel(estModel, key, refDate, rawEst, calEst, hs300Pct, bondPct, actualPct, actualNavDate) {
+    if (!estModel.assets[key]) estModel.assets[key] = _defaultEstEntry();
+    const entry = estModel.assets[key];
+    let changed = false;
+    const pending = entry.pending || (entry.pending = {});
+    const history = entry.history || (entry.history = []);
+    const histByDate = {};
+    for (const h of history) {
+      if (h && h.date) histByDate[String(h.date)] = h;
+    }
+
+    if (refDate && !histByDate[refDate]) {
+      const nextP = {
+        raw_est: Number(Number(rawEst || 0).toFixed(2)),
+        est_pct: Number(Number(calEst || 0).toFixed(2)),
+        hs300_pct: Number(Number(hs300Pct || 0).toFixed(2)),
+        bond_pct: Number(Number(bondPct || 0).toFixed(2)),
+      };
+      const curP = pending[refDate];
+      if (!curP || curP.raw_est !== nextP.raw_est || curP.est_pct !== nextP.est_pct) {
+        pending[refDate] = nextP;
+        const pKeys = Object.keys(pending).sort();
+        while (pKeys.length > 7) delete pending[pKeys.shift()];
+        changed = true;
+      }
+    }
+
+    const isBond = BOND_CAL_KEYS.includes(key);
+    const isMixed = MIXED_CAL_KEYS.includes(key);
+    const threshold = isBond ? 0.05 : 0.20;
+    const alphaLim = isBond ? 0.08 : 0.15;
+    let beta = Number(entry.beta ?? 1.0);
+    let hsAdj = isMixed ? Number(entry.hs300_adj ?? 0.0) : 0.0;
+    let alpha = Number(entry.alpha ?? 0.0);
+
+    const navDt = String(actualNavDate || "").trim();
+    if (actualPct !== null && actualPct !== undefined && navDt.length === 10 && !histByDate[navDt] && (pending[navDt] || navDt === refDate)) {
+      const src = pending[navDt];
+      if (src) delete pending[navDt];
+      const usedRaw = src ? Number(src.raw_est) : Number(Number(rawEst || 0).toFixed(2));
+      const usedEst = src ? Number(src.est_pct) : Number(Number(calEst || 0).toFixed(2));
+      const usedHs = src ? Number(src.hs300_pct) : Number(Number(hs300Pct || 0).toFixed(2));
+      const usedBd = src ? Number(src.bond_pct) : Number(Number(bondPct || 0).toFixed(2));
+      const actVal = Number(Number(actualPct).toFixed(2));
+      const err = Number((usedEst - actVal).toFixed(2));
+      const absErr = Math.abs(err);
+
+      const rec = {
+        date: navDt,
+        raw_est: usedRaw,
+        est_pct: usedEst,
+        actual_pct: actVal,
+        error: err,
+        hs300_pct: usedHs,
+        bond_pct: usedBd,
+        tuned: false,
+      };
+      history.push(rec);
+      if (history.length > 30) history.splice(0, history.length - 30);
+      histByDate[navDt] = rec;
+
+      entry.last_calibrated_date = navDt;
+      const prevEma = Number(entry.ema_abs_err ?? absErr);
+      entry.ema_abs_err = Number((history.length > 1 ? 0.7 * prevEma + 0.3 * absErr : absErr).toFixed(3));
+
+      const r5 = history.slice(-5).map((h) => Math.abs(Number(h.error || 0)));
+      const mae5 = r5.reduce((a, b) => a + b, 0) / Math.max(1, r5.length);
+      const triggerSingle = absErr >= threshold;
+      const triggerMae5 = history.length >= 5 && mae5 >= threshold * 0.75;
+
+      if (triggerSingle || triggerMae5) {
+        const oldB = beta, oldHs = hsAdj;
+        if (history.length >= 5) {
+          const n = history.length;
+          const cols = isMixed ? 3 : 2;
+          const A = Array.from({ length: cols }, () => new Array(cols).fill(0));
+          const bVec = new Array(cols).fill(0);
+          for (let i = 0; i < n; i++) {
+            const w = Math.pow(0.92, n - 1 - i);
+            const h = history[i];
+            const row = isMixed ? [Number(h.raw_est || 0), Number(h.hs300_pct || 0), 1.0] : [Number(h.raw_est || 0), 1.0];
+            const y = Number(h.actual_pct || 0);
+            for (let r = 0; r < cols; r++) {
+              bVec[r] += w * row[r] * y;
+              for (let c = 0; c < cols; c++) A[r][c] += w * row[r] * row[c];
+            }
+          }
+          if (isMixed) {
+            A[0][0] += 2.5; A[1][1] += 4.0; A[2][2] += 8.0;
+            bVec[0] += 2.5 * 1.0;
+          } else {
+            A[0][0] += 2.5; A[1][1] += 8.0;
+            bVec[0] += 2.5 * 1.0;
+          }
+          const coef = _solveLinearSystem(A, bVec);
+          if (coef) {
+            beta = Number(Math.max(0.45, Math.min(1.45, coef[0])).toFixed(3));
+            if (isMixed) {
+              hsAdj = Number(Math.max(-0.35, Math.min(0.35, coef[1])).toFixed(3));
+              alpha = Number(Math.max(-alphaLim, Math.min(alphaLim, coef[2])).toFixed(3));
+            } else {
+              hsAdj = 0.0;
+              alpha = Number(Math.max(-alphaLim, Math.min(alphaLim, coef[1])).toFixed(3));
+            }
+          }
+        } else {
+          const errY = actVal - usedEst;
+          const cReg = isBond ? 0.03 : 0.35;
+          beta = Number(Math.max(0.45, Math.min(1.45, beta + (0.55 * errY * usedRaw) / (usedRaw * usedRaw + cReg))).toFixed(3));
+          if (isMixed && Math.abs(usedHs) >= 0.2) {
+            hsAdj = Number(Math.max(-0.35, Math.min(0.35, hsAdj + (0.20 * errY * usedHs) / (usedHs * usedHs + 0.5))).toFixed(3));
+          }
+          alpha = Number(Math.max(-alphaLim, Math.min(alphaLim, alpha + 0.15 * errY)).toFixed(3));
+        }
+
+        entry.beta = beta;
+        entry.hs300_adj = hsAdj;
+        entry.alpha = alpha;
+        entry.auto_tuned_count = Number(entry.auto_tuned_count || 0) + 1;
+        entry.last_tuned_date = navDt;
+
+        const shortDt = navDt.length >= 10 ? navDt.slice(5) : navDt;
+        const head = triggerSingle
+          ? `${shortDt} 偏差 ${err >= 0 ? "+" : ""}${err.toFixed(2)}% 超阈值(${threshold.toFixed(2)}%)`
+          : `近5日均误差 ${mae5.toFixed(2)}% 偏高`;
+        const parts = [`β: ${oldB.toFixed(2)}→${beta.toFixed(2)}`];
+        if (isMixed && (Math.abs(hsAdj) > 0.005 || Math.abs(oldHs) > 0.005)) {
+          parts.push(`沪深系数: ${oldHs >= 0 ? "+" : ""}${oldHs.toFixed(2)}→${hsAdj >= 0 ? "+" : ""}${hsAdj.toFixed(2)}`);
+        }
+        parts.push(`α: ${alpha >= 0 ? "+" : ""}${alpha.toFixed(2)}%`);
+        entry.last_tune_note = `${head} → 已自动校准 ${parts.join(", ")}（次日生效）`;
+        rec.tuned = true;
+      }
+      changed = true;
+    }
+
+    const r15 = history.slice(-15).map((h) => Math.abs(Number(h.error || 0)));
+    const mae15 = r15.length ? Number((r15.reduce((a, b) => a + b, 0) / r15.length).toFixed(2)) : 0.0;
+    const todayRec = histByDate[refDate];
+    let displayEst, displayRaw, actualIsToday, dispActual, dispNavDt, dispErr, calTunedToday;
+    if (todayRec) {
+      displayEst = Number(Number(todayRec.est_pct).toFixed(2));
+      displayRaw = Number(Number(todayRec.raw_est ?? rawEst).toFixed(2));
+      actualIsToday = true;
+      dispActual = Number(Number(todayRec.actual_pct).toFixed(2));
+      dispNavDt = String(todayRec.date);
+      dispErr = Number(Number(todayRec.error).toFixed(2));
+      calTunedToday = Boolean(todayRec.tuned);
+    } else {
+      displayEst = Number(Number(calEst).toFixed(2));
+      displayRaw = Number(Number(rawEst).toFixed(2));
+      actualIsToday = Boolean(actualPct !== null && actualPct !== undefined && navDt === refDate);
+      dispActual = actualPct !== null && actualPct !== undefined ? Number(Number(actualPct).toFixed(2)) : null;
+      dispNavDt = navDt;
+      dispErr = actualIsToday && dispActual !== null ? Number((displayEst - dispActual).toFixed(2)) : null;
+      calTunedToday = false;
+    }
+
+    return {
+      res: {
+        est_pct: displayEst,
+        raw_est_pct: displayRaw,
+        actual_pct: dispActual,
+        actual_nav_date: dispNavDt,
+        actual_is_today: actualIsToday,
+        est_error: dispErr,
+        cal_beta: Number(Number(entry.beta ?? 1.0).toFixed(2)),
+        cal_hs300_adj: Number(Number(entry.hs300_adj ?? 0.0).toFixed(2)),
+        cal_alpha: Number(Number(entry.alpha ?? 0.0).toFixed(2)),
+        cal_mae: mae15,
+        cal_sample_count: history.length,
+        cal_tuned_today: calTunedToday,
+        cal_note: calTunedToday ? String(entry.last_tune_note || "") : "",
+      },
+      changed,
+    };
+  }
+
   function computeLiveSnapshot(model, quotes, macro, newsList) {
     const bj = getBeijingNow();
     const hs300 = quotes["sh000300"] || { price: 0, pct: 0, time: "" };
@@ -499,6 +796,71 @@
     const usdcny = quotes["whUSDCNY"] || { price: macro["fx_susdcnh"]?.price || 7.0, pct: macro["fx_susdcnh"]?.pct || 0 };
     const cjdlQ = quotes["sh600900"] || {};
 
+    // 7只基金自适应模型核对与参数校准
+    const estModel = loadMergedEstModel(model);
+    let estModelChanged = false;
+    const jinxinLive = estFund("a_jinxin");
+    const penghuaLive = estFund("a_penghua");
+    const yfdLive = estFund("a_yifangda_bond");
+    const usInxDt = String(usInxQ.time || "").split(" ")[0];
+    const spRawEst = Number((0.55 * Number(esFut.pct || 0) + 0.45 * Number(usInxQ.pct || 0)).toFixed(2));
+    const nqRawEst = Number((0.55 * Number(nqFut.pct || 0) + 0.45 * Number(usNdxQ.pct || 0)).toFixed(2));
+    const spLive = {
+      prev_close_pct: Number(usInxQ.pct || 0),
+      futures_pct: Number(esFut.pct || 0),
+      est_pct: spRawEst,
+    };
+    const nqLive = {
+      prev_close_pct: Number(usNdxQ.pct || 0),
+      futures_pct: Number(nqFut.pct || 0),
+      est_pct: nqRawEst,
+    };
+    const fundLiveMap = {
+      a_hongli50: hl50Live,
+      a_jinxin: jinxinLive,
+      a_guokai_bond: gkLive,
+      a_penghua: penghuaLive,
+      a_yifangda_bond: yfdLive,
+      us_sp500: spLive,
+      us_ndx100: nqLive,
+    };
+    const refDateA = shDateStr || bj.dateStr;
+    const refDateUs = usInxDt || bj.dateStr;
+    const bondRefPct = Number(etf511260.price || 0) > 0 ? bond10yPct : bondEtfPct;
+
+    for (const [fk, liveObj] of Object.entries(fundLiveMap)) {
+      const rawE = Number(liveObj.est_pct || 0);
+      const calE = applyEstCalibration(estModel.assets[fk], fk, rawE, hs300Pct);
+      const jjQ = quotes[FUND_JJ_MAP[fk]] || {};
+      const actPct = jjQ.nav_date ? jjQ.pct : null;
+      const actDt = String(jjQ.nav_date || "");
+      const refDt = fk.startsWith("us_") ? refDateUs : refDateA;
+      const out = reconcileAndTuneEstModel(estModel, fk, refDt, rawE, calE, hs300Pct, bondRefPct, actPct, actDt);
+      if (out.changed) estModelChanged = true;
+      Object.assign(liveObj, out.res);
+    }
+    if (estModelChanged) saveEstModelLocal(estModel);
+
+    const cjdlPct = Number(Number(cjdlQ.pct || 0).toFixed(2));
+    const cjdlClosedToday = shDateStr === bj.dateStr && !tradingWindowOpen;
+    const cjdlLive = {
+      price: Number(cjdlQ.price || model.assets_meta?.a_cjdl?.last_price || 0),
+      prev_close: Number(cjdlQ.prev_close || 0),
+      est_pct: cjdlPct,
+      raw_est_pct: cjdlPct,
+      actual_pct: cjdlClosedToday ? cjdlPct : null,
+      actual_nav_date: shDateStr,
+      actual_is_today: cjdlClosedToday,
+      est_error: cjdlClosedToday ? 0.0 : null,
+      cal_beta: 1.0,
+      cal_hs300_adj: 0.0,
+      cal_alpha: 0.0,
+      cal_mae: 0.0,
+      cal_sample_count: 0,
+      cal_tuned_today: false,
+      cal_note: "",
+    };
+
     return {
       fetched_at: bj.fullStr,
       a_quote_date: shDateStr,
@@ -527,25 +889,13 @@
       },
       assets_live: {
         a_hongli50: hl50Live,
-        a_jinxin: estFund("a_jinxin"),
+        a_jinxin: jinxinLive,
         a_guokai_bond: gkLive,
-        a_penghua: estFund("a_penghua"),
-        a_yifangda_bond: estFund("a_yifangda_bond"),
-        a_cjdl: {
-          price: Number(cjdlQ.price || model.assets_meta?.a_cjdl?.last_price || 0),
-          prev_close: Number(cjdlQ.prev_close || 0),
-          est_pct: Number(cjdlQ.pct || 0),
-        },
-        us_sp500: {
-          prev_close_pct: Number(usInxQ.pct || 0),
-          futures_pct: Number(esFut.pct || 0),
-          est_pct: Number(Number(esFut.pct || 0).toFixed(2)),
-        },
-        us_ndx100: {
-          prev_close_pct: Number(usNdxQ.pct || 0),
-          futures_pct: Number(nqFut.pct || 0),
-          est_pct: Number(Number(nqFut.pct || 0).toFixed(2)),
-        },
+        a_penghua: penghuaLive,
+        a_yifangda_bond: yfdLive,
+        a_cjdl: cjdlLive,
+        us_sp500: spLive,
+        us_ndx100: nqLive,
       },
     };
   }
@@ -763,8 +1113,8 @@
       const ma = metaAssets[k] || {};
       const liveInfo = liveAssets[k] || {};
       let effPct = Number(liveInfo.est_pct || 0);
-      if (k === "us_sp500" || k === "us_ndx100") {
-        const fp = Number(liveInfo.futures_pct ?? effPct);
+      if ((k === "us_sp500" || k === "us_ndx100") && liveInfo.est_pct === undefined) {
+        const fp = Number(liveInfo.futures_pct ?? 0);
         const pp = Number(liveInfo.prev_close_pct ?? 0);
         effPct = Number((0.55 * fp + 0.45 * pp).toFixed(2));
       }
@@ -917,6 +1267,18 @@
         long_gap_pct: longGapPct,
         short_gap_pct: shortGapPct,
         day_pct: Number(dayPct.toFixed(2)),
+        est_pct: Number(Number(liveAssets[k]?.est_pct ?? dayPct).toFixed(2)),
+        raw_est_pct: Number(Number(liveAssets[k]?.raw_est_pct ?? dayPct).toFixed(2)),
+        actual_pct: liveAssets[k]?.actual_pct ?? null,
+        actual_nav_date: String(liveAssets[k]?.actual_nav_date || ""),
+        actual_is_today: Boolean(liveAssets[k]?.actual_is_today),
+        est_error: liveAssets[k]?.est_error ?? null,
+        cal_beta: Number(Number(liveAssets[k]?.cal_beta ?? 1.0).toFixed(2)),
+        cal_alpha: Number(Number(liveAssets[k]?.cal_alpha ?? 0.0).toFixed(2)),
+        cal_mae: Number(Number(liveAssets[k]?.cal_mae ?? 0.0).toFixed(2)),
+        cal_sample_count: Number(liveAssets[k]?.cal_sample_count || 0),
+        cal_tuned_today: Boolean(liveAssets[k]?.cal_tuned_today),
+        cal_note: String(liveAssets[k]?.cal_note || ""),
         val_pct: valPct,
         rsi14,
         dd20,
@@ -1618,6 +1980,7 @@
   function getAllRequiredSymbols(model, vault) {
     const syms = new Set([
       "sh000300", "sh515450", "sh511260", "sh511010", "sh513100", "sh513500", "usINX", "usNDX", "whUSDCNY",
+      "jj008163", "jj002849", "jj003376", "jj001122", "jj110017", "jj017641", "jj016452",
     ]);
     for (const group of Object.values(RADAR_SPECS)) {
       for (const [sym] of group) syms.add(sym);

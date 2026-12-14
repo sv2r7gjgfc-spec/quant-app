@@ -173,6 +173,136 @@ def main():
     model["funds_meta"]["a_guokai_bond"] = {"eq_ratio": 0.0, "bond_ratio": pz_003376["bond_ratio"] or 0.95, "top10": []}
     model["funds_meta"]["a_penghua"] = {"eq_ratio": pz_001122["eq_ratio"], "bond_ratio": pz_001122["bond_ratio"], "top10": _fetch_top10("001122")}
     model["funds_meta"]["a_yifangda_bond"] = {"eq_ratio": pz_110017["eq_ratio"], "bond_ratio": pz_110017["bond_ratio"], "top10": _fetch_top10("110017")}
+
+    # 晚间同步校准公开预估模型（只涉及公开基金净值涨跌与系数）
+    try:
+        jj_map = {
+            "a_hongli50": "jj008163", "a_jinxin": "jj002849", "a_guokai_bond": "jj003376",
+            "a_penghua": "jj001122", "a_yifangda_bond": "jj110017", "us_sp500": "jj017641", "us_ndx100": "jj016452",
+        }
+        bond_keys = {"a_guokai_bond", "a_yifangda_bond"}
+        mixed_keys = {"a_jinxin", "a_penghua", "a_yifangda_bond"}
+        syms = ["sh000300", "sh515450", "sh511260", "sh511010", "usINX", "usNDX"] + list(jj_map.values())
+        for fk_t in ("a_jinxin", "a_penghua", "a_yifangda_bond"):
+            for h_t in model["funds_meta"].get(fk_t, {}).get("top10", []):
+                if h_t.get("symbol") and h_t["symbol"] not in syms:
+                    syms.append(h_t["symbol"])
+        qmap = {}
+        for i_b in range(0, len(syms), 45):
+            resp_q = requests.get("https://qt.gtimg.cn/q=" + ",".join(syms[i_b : i_b + 45]), headers={"User-Agent": HEADERS["User-Agent"]}, timeout=10)
+            for ln in resp_q.text.strip().split(";"):
+                if "=" not in ln:
+                    continue
+                lf, rg = ln.split("=", 1)
+                sy = lf.replace("v_", "").strip()
+                pts_q = rg.strip().strip('"').split("~")
+                if sy.startswith("jj") and len(pts_q) > 8:
+                    qmap[sy] = {"pct": round(float(pts_q[7] or 0), 2), "nav_date": pts_q[8].strip()}
+                elif len(pts_q) > 32:
+                    px_q = float(pts_q[3] or 0)
+                    pv_q = float(pts_q[4] or px_q)
+                    pct_q = float(pts_q[32]) if pts_q[32] else ((px_q - pv_q) / pv_q * 100.0 if pv_q else 0.0)
+                    qmap[sy] = {"price": px_q, "pct": round(pct_q, 2), "time": pts_q[30] if len(pts_q) > 30 else ""}
+
+        est_m = model.setdefault("estimation_model", {"version": "1.0.0", "updated_at": "", "assets": {}})
+        est_assets = est_m.setdefault("assets", {})
+        hs_p = float(qmap.get("sh000300", {}).get("pct", 0.0))
+        bd_10y = float(qmap.get("sh511260", {}).get("pct", 0.0))
+        bd_etf = float(qmap.get("sh511010", {}).get("pct", 0.0))
+        sh_ts = str(qmap.get("sh000300", {}).get("time", ""))
+        sh_dt = f"{sh_ts[:4]}-{sh_ts[4:6]}-{sh_ts[6:8]}" if len(sh_ts) >= 8 else ""
+        us_dt = str(qmap.get("usINX", {}).get("time", "")).split(" ")[0]
+
+        def _est_raw(fk_e):
+            if fk_e == "a_hongli50" and float(qmap.get("sh515450", {}).get("price", 0)) > 0:
+                return round(float(qmap["sh515450"]["pct"]) * 0.95, 2)
+            if fk_e == "a_guokai_bond":
+                anc = bd_10y if float(qmap.get("sh511260", {}).get("price", 0)) > 0 else bd_etf
+                bdr = float(model["funds_meta"].get("a_guokai_bond", {}).get("bond_ratio", 0.95))
+                return round(anc * min(1.0, max(0.88, bdr)), 2)
+            if fk_e == "us_sp500":
+                return round(float(qmap.get("usINX", {}).get("pct", 0.0)), 2)
+            if fk_e == "us_ndx100":
+                return round(float(qmap.get("usNDX", {}).get("pct", 0.0)), 2)
+            fm_e = model["funds_meta"].get(fk_e, {})
+            eq_r = float(fm_e.get("eq_ratio", 0.0))
+            bd_r = float(fm_e.get("bond_ratio", 0.0))
+            t10 = fm_e.get("top10", [])
+            tw, tc, vp = 0.0, 0.0, []
+            for h_e in t10:
+                hq = qmap.get(h_e.get("symbol", ""))
+                if hq:
+                    w_e = float(h_e.get("weight", 0))
+                    tw += w_e
+                    tc += w_e * float(hq["pct"])
+                    vp.append(float(hq["pct"]))
+            avg_t = float(np.mean(vp)) if vp else hs_p
+            return round(tc + max(0.0, eq_r - tw) * (0.5 * avg_t + 0.5 * hs_p) + bd_r * bd_etf, 2)
+
+        for fk_u, jj_u in jj_map.items():
+            ent = est_assets.setdefault(fk_u, {"beta": 1.0, "hs300_adj": 0.0, "alpha": 0.0, "ema_abs_err": 0.0, "auto_tuned_count": 0, "last_calibrated_date": "", "last_tuned_date": "", "last_tune_note": "", "pending": {}, "history": []})
+            pending_u = ent.setdefault("pending", {})
+            hist_u = ent.setdefault("history", [])
+            h_dates = {str(x.get("date", "")) for x in hist_u}
+            ref_d = us_dt if fk_u.startswith("us_") else sh_dt
+            raw_v = _est_raw(fk_u)
+            b_v = float(ent.get("beta", 1.0))
+            hs_v = float(ent.get("hs300_adj", 0.0)) if fk_u in mixed_keys else 0.0
+            a_v = float(ent.get("alpha", 0.0))
+            cal_v = round(b_v * raw_v + hs_v * hs_p + a_v, 2)
+            if ref_d and ref_d not in h_dates:
+                pending_u[ref_d] = {"raw_est": raw_v, "est_pct": cal_v, "hs300_pct": hs_p, "bond_pct": bd_10y or bd_etf}
+            jj_info = qmap.get(jj_u) or {}
+            act_dt = str(jj_info.get("nav_date", ""))
+            if act_dt and len(act_dt) == 10 and act_dt not in h_dates and (act_dt in pending_u or act_dt == ref_d):
+                src_u = pending_u.pop(act_dt, None) or {"raw_est": raw_v, "est_pct": cal_v, "hs300_pct": hs_p, "bond_pct": bd_10y or bd_etf}
+                act_p = round(float(jj_info.get("pct", 0.0)), 2)
+                err_v = round(float(src_u["est_pct"]) - act_p, 2)
+                rec_u = {"date": act_dt, "raw_est": float(src_u["raw_est"]), "est_pct": float(src_u["est_pct"]), "actual_pct": act_p, "error": err_v, "hs300_pct": float(src_u["hs300_pct"]), "bond_pct": float(src_u["bond_pct"]), "tuned": False}
+                hist_u.append(rec_u)
+                del hist_u[:-30]
+                ent["last_calibrated_date"] = act_dt
+                th_v, a_lim = (0.05, 0.08) if fk_u in bond_keys else (0.20, 0.15)
+                r5 = [abs(float(x.get("error", 0))) for x in hist_u[-5:]]
+                if abs(err_v) >= th_v or (len(hist_u) >= 5 and sum(r5) / len(r5) >= th_v * 0.75):
+                    ob, ohs, oa = b_v, hs_v, a_v
+                    if len(hist_u) >= 5:
+                        nn = len(hist_u)
+                        ww = np.array([0.92 ** (nn - 1 - idx) for idx in range(nn)], dtype=float)
+                        yv = np.array([float(x["actual_pct"]) for x in hist_u], dtype=float)
+                        rv = np.array([float(x["raw_est"]) for x in hist_u], dtype=float)
+                        if fk_u in mixed_keys:
+                            hv = np.array([float(x.get("hs300_pct", 0)) for x in hist_u], dtype=float)
+                            Xm = np.column_stack([rv, hv, np.ones(nn)])
+                            reg = np.diag([2.5, 4.0, 8.0])
+                            cf = np.linalg.solve(Xm.T @ np.diag(ww) @ Xm + reg, Xm.T @ np.diag(ww) @ yv + reg @ np.array([1.0, 0.0, 0.0]))
+                            b_v = round(max(0.45, min(1.45, float(cf[0]))), 3)
+                            hs_v = round(max(-0.35, min(0.35, float(cf[1]))), 3)
+                            a_v = round(max(-a_lim, min(a_lim, float(cf[2]))), 3)
+                        else:
+                            Xm = np.column_stack([rv, np.ones(nn)])
+                            reg = np.diag([2.5, 8.0])
+                            cf = np.linalg.solve(Xm.T @ np.diag(ww) @ Xm + reg, Xm.T @ np.diag(ww) @ yv + reg @ np.array([1.0, 0.0]))
+                            b_v = round(max(0.45, min(1.45, float(cf[0]))), 3)
+                            a_v = round(max(-a_lim, min(a_lim, float(cf[1]))), 3)
+                    else:
+                        ey = act_p - float(src_u["est_pct"])
+                        cr = 0.03 if fk_u in bond_keys else 0.35
+                        ur = float(src_u["raw_est"])
+                        uh = float(src_u["hs300_pct"])
+                        b_v = round(max(0.45, min(1.45, b_v + 0.55 * ey * ur / (ur * ur + cr))), 3)
+                        if fk_u in mixed_keys and abs(uh) >= 0.2:
+                            hs_v = round(max(-0.35, min(0.35, hs_v + 0.20 * ey * uh / (uh * uh + 0.5))), 3)
+                        a_v = round(max(-a_lim, min(a_lim, a_v + 0.15 * ey)), 3)
+                    ent["beta"], ent["hs300_adj"], ent["alpha"] = b_v, hs_v, a_v
+                    ent["auto_tuned_count"] = int(ent.get("auto_tuned_count", 0)) + 1
+                    ent["last_tuned_date"] = act_dt
+                    ent["last_tune_note"] = f"{act_dt[5:]} 偏差 {err_v:+.2f}% → 已自动校准 β: {ob:.2f}→{b_v:.2f}, α: {a_v:+.2f}%（次日生效）"
+                    rec_u["tuned"] = True
+        est_m["updated_at"] = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception as _ce:
+        print("Estimation calibrate skip:", _ce)
+
     model["updated_at"] = datetime.now(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")
     model["history_end"] = s_cjdl.index[-1].strftime("%Y-%m-%d")
     MODEL_PATH.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")

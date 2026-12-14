@@ -204,7 +204,34 @@
   }
 
   function renderDecisionCard(d, closedReason) {
-    const dayLabel = d.market === "US" ? "美股参考涨跌" : "今日预估涨跌";
+    const estLabel = d.market === "US" ? "美股预估涨跌" : "今日预估涨跌";
+    const actLabel = d.key === "a_cjdl" ? "收盘实际涨跌" : "晚间实际涨跌";
+    const estVal = d.est_pct !== undefined && d.est_pct !== null ? Number(d.est_pct) : Number(d.day_pct || 0);
+    const shortNavDt = d.actual_nav_date && d.actual_nav_date.length >= 10 ? d.actual_nav_date.slice(5) : (d.actual_nav_date || "");
+
+    let actHtml = `<strong class="muted">待更新</strong><small class="m-sub">${d.key === "a_cjdl" ? "收盘确定" : "晚间公布"}</small>`;
+    if (d.actual_is_today && d.actual_pct !== null && d.actual_pct !== undefined) {
+      const actNum = Number(d.actual_pct);
+      actHtml = `<strong class="${pctClass(actNum)}">${fmtPct(actNum)}</strong><small class="m-sub">${escapeHtml(shortNavDt || "今日")}已出</small>`;
+    } else if (d.actual_pct !== null && d.actual_pct !== undefined && shortNavDt) {
+      const prevNum = Number(d.actual_pct);
+      const prevStr = (prevNum >= 0 ? "+" : "") + prevNum.toFixed(2) + "%";
+      actHtml = `<strong class="muted">待更新</strong><small class="m-sub">上期${escapeHtml(shortNavDt)} ${prevStr}</small>`;
+    }
+
+    let calBarHtml = "";
+    if (d.key !== "a_cjdl") {
+      if (d.cal_tuned_today && d.cal_note) {
+        calBarHtml = `<div class="est-cal-bar is-tuned">🔧 ${escapeHtml(d.cal_note)}</div>`;
+      } else if (d.actual_is_today && d.est_error !== null && d.est_error !== undefined) {
+        const errNum = Number(d.est_error);
+        const errStr = (errNum >= 0 ? "+" : "") + errNum.toFixed(2) + "%";
+        calBarHtml = `<div class="est-cal-bar is-accurate">🎯 估值核对(${escapeHtml(shortNavDt)})：偏差 ${errStr}（精准匹配｜模型 β=${Number(d.cal_beta ?? 1).toFixed(2)}）</div>`;
+      } else if (Number(d.cal_sample_count || 0) > 0) {
+        calBarHtml = `<div class="est-cal-bar">📐 自适应预估模型（近${Number(d.cal_sample_count)}日均误差 ${Number(d.cal_mae || 0).toFixed(2)}%｜β=${Number(d.cal_beta ?? 1).toFixed(2)}｜晚间出净值后自动核对校准）</div>`;
+      }
+    }
+
     const mutedCls = d.action === "HOLD" ? "is-muted" : "";
     const splitHtml = d.split_plan_text ? `<div class="split-plan-bar">${escapeHtml(d.split_plan_text)}</div>` : "";
     return `
@@ -228,10 +255,12 @@
           </div>
         </div>
         <div class="d-metrics-row">
-          <div class="m-cell"><span>${dayLabel}</span><strong class="${pctClass(d.day_pct)}">${fmtPct(d.day_pct)}</strong></div>
+          <div class="m-cell"><span>${estLabel}</span><strong class="${pctClass(estVal)}">${fmtPct(estVal)}</strong></div>
+          <div class="m-cell"><span>${actLabel}</span>${actHtml}</div>
           <div class="m-cell"><span>60日高点回撤</span><strong class="pct-down">${d.dd60}%</strong></div>
           <div class="m-cell"><span>阶段位置</span><strong>${d.lamp_emoji} ${d.val_pct}%分位</strong></div>
         </div>
+        ${calBarHtml}
         <div class="d-reasons"><strong>判断依据：</strong>${escapeHtml((d.signal_reasons || []).join("；"))} ${escapeHtml(d.fee_tip)}</div>
       </div>
     `;

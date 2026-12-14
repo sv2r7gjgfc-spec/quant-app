@@ -1,6 +1,6 @@
 {
   "version": "4.0.0-static",
-  "updated_at": "2026-12-14 21:40:30",
+  "updated_at": "2026-12-14 23:02:48",
   "history_end": "2026-12-14",
   "strategy_profile": "每日动态呼吸8核全天候版（基准美20/红30/固50，随估值·盘口·宏观快讯在35/65~65/35间动态演化）",
   "asset_order": [
@@ -755,6 +755,165 @@
       "dd250": -14.99,
       "vol14_pct": 1.22,
       "below_ma20": true
+    }
+  },
+  "estimation_model": {
+    "version": "1.0.0",
+    "updated_at": "2026-12-14 23:02:36",
+    "assets": {
+      "a_hongli50": {
+        "beta": 1.0,
+        "hs300_adj": 0.0,
+        "alpha": 0.0,
+        "ema_abs_err": 0.03,
+        "auto_tuned_count": 0,
+        "last_calibrated_date": "2026-12-14",
+        "last_tuned_date": "",
+        "last_tune_note": "",
+        "pending": {},
+        "history": [
+          {
+            "date": "2026-12-14",
+            "raw_est": 0.82,
+            "est_pct": 0.82,
+            "actual_pct": 0.85,
+            "error": -0.03,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12,
+            "tuned": false
+          }
+        ]
+      },
+      "a_jinxin": {
+        "beta": 0.873,
+        "hs300_adj": 0.022,
+        "alpha": 0.042,
+        "ema_abs_err": 0.28,
+        "auto_tuned_count": 1,
+        "last_calibrated_date": "2026-12-14",
+        "last_tuned_date": "2026-12-14",
+        "last_tune_note": "12-14 偏差 -0.28% 超阈值(0.20%) → 已自动校准 β: 1.00→0.87, 沪深系数: +0.00→+0.02, α: +0.04%（次日生效）",
+        "pending": {},
+        "history": [
+          {
+            "date": "2026-12-14",
+            "raw_est": -0.73,
+            "est_pct": -0.73,
+            "actual_pct": -0.45,
+            "error": -0.28,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12,
+            "tuned": true
+          }
+        ]
+      },
+      "a_guokai_bond": {
+        "beta": 1.104,
+        "hs300_adj": 0.0,
+        "alpha": 0.011,
+        "ema_abs_err": 0.07,
+        "auto_tuned_count": 1,
+        "last_calibrated_date": "2026-12-14",
+        "last_tuned_date": "2026-12-14",
+        "last_tune_note": "12-14 偏差 -0.07% 超阈值(0.05%) → 已自动校准 β: 1.00→1.10, α: +0.01%（次日生效）",
+        "pending": {},
+        "history": [
+          {
+            "date": "2026-12-14",
+            "raw_est": 0.12,
+            "est_pct": 0.12,
+            "actual_pct": 0.19,
+            "error": -0.07,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12,
+            "tuned": true
+          }
+        ]
+      },
+      "a_penghua": {
+        "beta": 1.0,
+        "hs300_adj": 0.0,
+        "alpha": 0.0,
+        "ema_abs_err": 0.01,
+        "auto_tuned_count": 0,
+        "last_calibrated_date": "2026-12-14",
+        "last_tuned_date": "",
+        "last_tune_note": "",
+        "pending": {},
+        "history": [
+          {
+            "date": "2026-12-14",
+            "raw_est": -0.02,
+            "est_pct": -0.02,
+            "actual_pct": -0.01,
+            "error": -0.01,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12,
+            "tuned": false
+          }
+        ]
+      },
+      "a_yifangda_bond": {
+        "beta": 1.0,
+        "hs300_adj": 0.0,
+        "alpha": 0.0,
+        "ema_abs_err": 0.0,
+        "auto_tuned_count": 0,
+        "last_calibrated_date": "2026-12-14",
+        "last_tuned_date": "",
+        "last_tune_note": "",
+        "pending": {},
+        "history": [
+          {
+            "date": "2026-12-14",
+            "raw_est": 0.01,
+            "est_pct": 0.01,
+            "actual_pct": 0.01,
+            "error": 0.0,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12,
+            "tuned": false
+          }
+        ]
+      },
+      "us_sp500": {
+        "beta": 1.0,
+        "hs300_adj": 0.0,
+        "alpha": 0.0,
+        "ema_abs_err": 0.0,
+        "auto_tuned_count": 0,
+        "last_calibrated_date": "",
+        "last_tuned_date": "",
+        "last_tune_note": "",
+        "pending": {
+          "2026-12-14": {
+            "raw_est": 0.63,
+            "est_pct": 0.63,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12
+          }
+        },
+        "history": []
+      },
+      "us_ndx100": {
+        "beta": 1.0,
+        "hs300_adj": 0.0,
+        "alpha": 0.0,
+        "ema_abs_err": 0.0,
+        "auto_tuned_count": 0,
+        "last_calibrated_date": "",
+        "last_tuned_date": "",
+        "last_tune_note": "",
+        "pending": {
+          "2026-12-14": {
+            "raw_est": 1.18,
+            "est_pct": 1.18,
+            "hs300_pct": 0.21,
+            "bond_pct": 0.12
+          }
+        },
+        "history": []
+      }
     }
   }
 }
